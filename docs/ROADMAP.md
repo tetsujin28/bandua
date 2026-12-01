@@ -13,7 +13,7 @@ C'est l'application sœur d'**Ataecina**, mon outil de récupération et de rép
 
 - Dépôt : https://github.com/tetsujin28/bandua (public)
 - Site : https://tetsujin28.github.io
-- Version publiée : v0.3.0 (pré-version bêta, 22 novembre 2026). La v0.3.1 (copie à la chaîne, vérification en parallèle) est fusionnée dans `main`, sa Release reste à publier.
+- Version publiée : v0.3.1 (pré-version bêta, 1er décembre 2026 ; copie à la chaîne et vérification en parallèle). Précédente : v0.3.0 (22 novembre 2026).
 
 ## Feuille de route, par ordre de priorité
 
