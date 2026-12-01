@@ -6,6 +6,7 @@ pub mod clips;
 pub mod hash;
 pub mod i18n;
 pub mod pdf;
+mod pipeline;
 pub mod rawio;
 mod report;
 
@@ -153,7 +154,9 @@ impl Summary {
 pub enum Event {
     Started { total_files: usize, total_bytes: u64, work_bytes: u64, folder_name: String },
     File { index: usize, rel: String, size: u64 },
-    Progress { done: u64, total: u64, phase: Phase, file_index: usize },
+    /// `copied` : octets lus sur la carte et confiés aux destinations ;
+    /// `verified` : octets relus (destinations et seconde lecture de la carte)
+    Progress { done: u64, total: u64, phase: Phase, file_index: usize, copied: u64, verified: u64 },
     FileResult { index: usize, result: FileResult },
     Log { level: String, message: String },
     Finished { summary: Box<Summary> },
@@ -379,54 +382,8 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         ),
     });
 
-    let mut done: u64 = 0;
-    let mut results: Vec<FileResult> = Vec::with_capacity(files.len());
-    let mut buf = rawio::AlignedBuf::new(BUF);
-    let mut th = Throttle { last: Instant::now() };
-    let mut cancelled = false;
-
-    for (i, f) in files.iter().enumerate() {
-        if cancel.load(Ordering::Relaxed) {
-            cancelled = true;
-            break;
-        }
-        emit(Event::File { index: i, rel: f.rel.clone(), size: f.size });
-        let r = copy_and_verify(job.algo, lg, f, &dest_dirs, &mut buf, job.source_reread, cancel, &mut |phase, delta| {
-            done += delta;
-            if th.ready() {
-                emit(Event::Progress { done, total: work, phase, file_index: i });
-            }
-        });
-        // recaler le compteur si le fichier a échoué en cours de route
-        let expected: u64 = results.iter().map(|r| r.size).sum::<u64>() * passes + f.size * passes;
-        done = expected;
-        emit(Event::Progress { done, total: work, phase: Phase::Verify, file_index: i });
-
-        let res = match r {
-            Ok(res) => res,
-            Err(e) => FileResult {
-                rel: f.rel.clone(),
-                size: f.size,
-                source_hash: String::new(),
-                dests: vec![],
-                ok: false,
-                error: Some(e),
-                uncached: false,
-            },
-        };
-        if !res.ok {
-            emit(Event::Log {
-                level: "error".into(),
-                message: format!("{} {} : {}", tr(lg, "msg_fail"), res.rel, res.error.clone().unwrap_or_default()),
-            });
-        }
-        emit(Event::FileResult { index: i, result: res.clone() });
-        results.push(res);
-        if cancel.load(Ordering::Relaxed) {
-            cancelled = true;
-            break;
-        }
-    }
+    let (results, cancelled) =
+        pipeline::offload_files(job, lg, &files, &dest_dirs, info.total_bytes, work, cancel, emit);
 
     // La carte a-t-elle changé pendant le déchargement ?
     let source_changes = if cancelled { vec![] } else { source_changes(lg, &job.source, &files, &results) };
@@ -551,172 +508,6 @@ fn read_err(lg: &str, what: &str, e: rawio::ReadError, expected: u64) -> String 
         rawio::ReadError::Long => format!("{what} : {}", fill(tr(lg, "err_long"), &[("exp", expected.to_string())])),
         rawio::ReadError::Abort(m) => m,
     }
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Point d'injection des tests : appelé juste avant la seconde lecture de la carte.
-    static BEFORE_REREAD: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
-}
-
-#[allow(clippy::too_many_arguments)]
-fn copy_and_verify(
-    algo: Algo,
-    lg: &str,
-    f: &FileEntry,
-    dest_dirs: &[PathBuf],
-    buf: &mut [u8],
-    reread: bool,
-    cancel: &AtomicBool,
-    progress: &mut dyn FnMut(Phase, u64),
-) -> Result<FileResult, String> {
-    let finals: Vec<PathBuf> = dest_dirs.iter().map(|d| d.join(&f.rel)).collect();
-    let parts: Vec<PathBuf> = finals.iter().map(|p| part_path(p)).collect();
-    // En cas d'échec avant la finalisation, on ne laisse aucun fichier partiel
-    copy_and_verify_inner(algo, lg, f, &finals, &parts, buf, reread, cancel, progress).inspect_err(|_| cleanup(&parts))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn copy_and_verify_inner(
-    algo: Algo,
-    lg: &str,
-    f: &FileEntry,
-    finals: &[PathBuf],
-    parts: &[PathBuf],
-    buf: &mut [u8],
-    reread: bool,
-    cancel: &AtomicBool,
-    progress: &mut dyn FnMut(Phase, u64),
-) -> Result<FileResult, String> {
-    let cancelled = || -> Result<(), String> {
-        if cancel.load(Ordering::Relaxed) {
-            Err("annulé".into())
-        } else {
-            Ok(())
-        }
-    };
-
-    // 0. La source est-elle toujours celle qu'on a analysée ?
-    if !source_unchanged(f) {
-        return Err(tr(lg, "err_src_changed").into());
-    }
-
-    // 1. Copie : une lecture de la carte, écriture vers toutes les destinations
-    let (mut src, _) = rawio::open_uncached(&f.abs).map_err(|e| format!("ouverture source : {e}"))?;
-    let mut outs: Vec<File> = vec![];
-    for p in parts {
-        if let Some(parent) = p.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("dossier {} : {e}", parent.display()))?;
-        }
-        let o = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(p)
-            .map_err(|e| format!("création {} : {e}", p.display()))?;
-        rawio::prepare_write(&o);
-        outs.push(o);
-    }
-    let mut h = hash::Hasher::new(algo);
-    rawio::read_sized(&mut src, f.size, buf, |data| {
-        cancelled()?;
-        h.update(data);
-        for (o, p) in outs.iter_mut().zip(parts) {
-            o.write_all(data).map_err(|e| format!("écriture {} : {e}", p.display()))?;
-        }
-        progress(Phase::Copy, data.len() as u64);
-        Ok(())
-    })
-    .map_err(|e| read_err(lg, "lecture source", e, f.size))?;
-    drop(src);
-    // Écriture physique sur les disques (F_FULLFSYNC sous macOS), puis vidage du cache
-    for o in &outs {
-        o.sync_all().map_err(|e| format!("synchronisation disque : {e}"))?;
-        rawio::drop_cache(o);
-    }
-    drop(outs);
-    let source_hash = h.finish_hex();
-
-    // 2. Vérification : relecture de chaque copie depuis le disque, sans cache
-    let mut dests = vec![];
-    let mut uncached = true;
-    for p in parts {
-        let (mut rf, unc) = rawio::open_uncached(p).map_err(|e| format!("relecture {} : {e}", p.display()))?;
-        uncached &= unc;
-        let mut hh = hash::Hasher::new(algo);
-        rawio::read_sized(&mut rf, f.size, buf, |data| {
-            cancelled()?;
-            hh.update(data);
-            progress(Phase::Verify, data.len() as u64);
-            Ok(())
-        })
-        .map_err(|e| read_err(lg, &format!("relecture {}", p.display()), e, f.size))?;
-        let hx = hh.finish_hex();
-        dests.push(DestCheck { ok: hx == source_hash, hash: hx });
-    }
-
-    // 3. Seconde lecture de la carte : un lecteur ou un câble qui flanche
-    //    ne renvoie pas deux fois les mêmes données
-    let mut source_error: Option<String> = None;
-    if reread {
-        #[cfg(test)]
-        if let Some(hook) = BEFORE_REREAD.with(|c| c.get()) {
-            hook(&f.abs);
-        }
-        let mut h2 = hash::Hasher::new(algo);
-        let r = rawio::open_uncached(&f.abs)
-            .map_err(rawio::ReadError::Io)
-            .and_then(|(mut s2, _)| {
-                rawio::read_sized(&mut s2, f.size, buf, |data| {
-                    cancelled()?;
-                    h2.update(data);
-                    progress(Phase::Source, data.len() as u64);
-                    Ok(())
-                })
-            });
-        match r {
-            Ok(()) if h2.finish_hex() == source_hash => {}
-            Ok(()) => source_error = Some(tr(lg, "err_src_unstable").into()),
-            Err(rawio::ReadError::Abort(m)) => return Err(m),
-            Err(rawio::ReadError::Io(e)) => source_error = Some(format!("{} : {e}", tr(lg, "err_src_reread"))),
-            Err(_) => source_error = Some(tr(lg, "err_src_changed").into()),
-        }
-    }
-
-    // 4. La source a-t-elle changé pendant ce temps ?
-    if source_error.is_none() && !source_unchanged(f) {
-        source_error = Some(tr(lg, "err_src_changed").into());
-    }
-
-    // 5. Finalisation : renommage + date de modification d'origine,
-    //    ou marquage .HASH_ERREUR si quoi que ce soit est douteux
-    let trusted = source_error.is_none() && dests.iter().all(|d| d.ok);
-    let mut error = source_error;
-    for ((p, fin), d) in parts.iter().zip(finals).zip(&dests) {
-        if trusted {
-            if let Err(e) = fs::rename(p, fin) {
-                error = Some(format!("renommage : {e}"));
-            } else if let Some(mt) = f.mtime {
-                let _ = filetime::set_file_mtime(fin, mt);
-            }
-        } else {
-            let mut bad = fin.as_os_str().to_owned();
-            bad.push(".HASH_ERREUR");
-            let _ = fs::rename(p, PathBuf::from(bad));
-            if error.is_none() && !d.ok {
-                error = Some(tr(lg, "err_hash").into());
-            }
-        }
-    }
-    Ok(FileResult {
-        rel: f.rel.clone(),
-        size: f.size,
-        source_hash,
-        dests,
-        ok: trusted && error.is_none(),
-        error,
-        uncached,
-    })
 }
 
 fn cleanup(parts: &[PathBuf]) {
@@ -876,7 +667,7 @@ pub fn reverify(
                     h.update(d);
                     done += d.len() as u64;
                     if th.ready() {
-                        emit(Event::Progress { done, total: total_bytes, phase: Phase::Verify, file_index: i });
+                        emit(Event::Progress { done, total: total_bytes, phase: Phase::Verify, file_index: i, copied: total_bytes, verified: done });
                     }
                     Ok(())
                 })
@@ -891,7 +682,7 @@ pub fn reverify(
             break;
         }
         done = base + size;
-        emit(Event::Progress { done, total: total_bytes, phase: Phase::Verify, file_index: i });
+        emit(Event::Progress { done, total: total_bytes, phase: Phase::Verify, file_index: i, copied: total_bytes, verified: done });
         checked += 1;
         let actual = h.finish_hex();
         let error = match res {
@@ -1130,9 +921,9 @@ mod tests {
         }
         let root = tmp("unstable");
         let src = card(&root);
-        BEFORE_REREAD.with(|c| c.set(Some(flip)));
+        *pipeline::BEFORE_REREAD.lock().unwrap() = Some((src.clone(), flip));
         let s = run(&job(&src, dests(&root, 1)), &AtomicBool::new(false), &mut |_| {}).unwrap();
-        BEFORE_REREAD.with(|c| c.set(None));
+        *pipeline::BEFORE_REREAD.lock().unwrap() = None;
         assert!(!s.success());
         let bad: Vec<_> = s.files.iter().filter(|f| !f.ok).collect();
         assert_eq!(bad.len(), 1);
@@ -1201,6 +992,89 @@ mod tests {
         assert!(bad.reports.iter().all(|p| p.exists()));
         if std::env::var_os("BANDUA_KEEP").is_some() {
             return; // garder les rapports pour les regarder
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Carte à un fichier par image (ARRIRAW) : beaucoup de petits fichiers,
+    /// trois destinations, résultats dans l'ordre et un seul par fichier
+    #[test]
+    fn many_frames_three_destinations() {
+        let root = tmp("frames");
+        let src = root.join("A001R1AB");
+        let clip = src.join("A001C001_220101_R1AB");
+        fs::create_dir_all(&clip).unwrap();
+        for i in 0..150u32 {
+            let data: Vec<u8> = (0..(40_000 + i * 997)).map(|b| (b.wrapping_mul(i + 7) % 253) as u8).collect();
+            fs::write(clip.join(format!("A001C001_220101_R1AB.{i:07}.ari")), data).unwrap();
+        }
+        let mut seen = vec![0u32; 150];
+        let s = run(&job(&src, dests(&root, 3)), &AtomicBool::new(false), &mut |e| {
+            if let Event::FileResult { index, .. } = e {
+                seen[index] += 1;
+            }
+        })
+        .unwrap();
+        assert!(s.success(), "{:?}", s.files.iter().find(|f| !f.ok));
+        assert!(seen.iter().all(|&c| c == 1));
+        assert_eq!(s.files.len(), 150);
+        for (f, r) in scan(&src).unwrap().0.iter().zip(&s.files) {
+            assert_eq!(f.rel, r.rel);
+        }
+        for dd in &s.dest_dirs {
+            assert!(leftovers(dd).is_empty());
+            for f in &s.files {
+                assert_eq!(fs::read(dd.join(&f.rel)).unwrap(), fs::read(src.join(&f.rel)).unwrap());
+            }
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Une destination refuse un fichier : ce fichier échoue, les autres passent,
+    /// et rien n'est présenté comme bon sur aucun disque
+    #[test]
+    fn write_failure_on_one_destination() {
+        let root = tmp("writefail");
+        let src = card(&root);
+        let d = dests(&root, 2);
+        let d2 = d[1].clone();
+        let mut folder = String::new();
+        let s = run(&job(&src, d), &AtomicBool::new(false), &mut |e| match e {
+            Event::Started { folder_name, .. } => folder = folder_name,
+            // un dossier à la place du fichier partiel : sa création échouera
+            Event::File { index: 1, rel, .. } => {
+                fs::create_dir_all(d2.join(&folder).join(format!("{rel}.bandua-part"))).unwrap();
+            }
+            _ => {}
+        })
+        .unwrap();
+        assert!(!s.success());
+        let bad: Vec<_> = s.files.iter().filter(|f| !f.ok).collect();
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].error.as_deref().unwrap_or("").contains("création"));
+        // le fichier en échec n'existe sous son nom final sur aucune destination
+        for dd in &s.dest_dirs {
+            assert!(!dd.join(&bad[0].rel).exists());
+        }
+        assert_eq!(s.files_ok, 2);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Annulation pendant la copie : aucun fichier partiel ne reste
+    #[test]
+    fn cancel_during_copy_leaves_nothing() {
+        let root = tmp("cancel");
+        let src = card(&root);
+        let cancel = AtomicBool::new(false);
+        let s = run(&job(&src, dests(&root, 2)), &cancel, &mut |e| {
+            if let Event::File { index: 1, .. } = e {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+        assert!(s.cancelled && !s.success());
+        for dd in &s.dest_dirs {
+            assert!(leftovers(dd).is_empty(), "{:?}", leftovers(dd));
         }
         let _ = fs::remove_dir_all(&root);
     }

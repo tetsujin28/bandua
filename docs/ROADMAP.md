@@ -1,7 +1,7 @@
 # Bandua : où j'en suis et ce qui vient
 
 Mes notes de travail sur Bandua : l'état du projet, mes choix et la suite.
-Dernière mise à jour : 22 novembre 2026 (v0.3.0 publiée : badge de version et réglages).
+Dernière mise à jour : 1er décembre 2026 (copie à la chaîne et vérification en parallèle, après un premier essai ARRIRAW).
 
 ## Le projet
 
@@ -28,12 +28,15 @@ Une appli de déchargement qui n'est pas irréprochable ne sert à rien. C'est l
 - ✅ Interface plus claire : cercle « copié » qui suit la barre orange puis « vérification / patientez » et « terminé / vérifié » en vert, un seul mot sous le pourcentage, compteur de fichiers dès l'analyse, version dans « À propos », clic sur une destination pour ouvrir le dossier copié
 - Pistes écartées pour l'instant, à rouvrir si les tests le justifient :
   - macOS : mesurer avec `mincore` ce qui reste en cache et l'invalider avec `msync`, plus une option « vérification stricte » qui démonte et remonte le disque
-  - tout copier puis tout vérifier, en relisant les disques et la carte en parallèle (environ deux fois plus rapide avec deux disques et la relecture de la carte)
 
 ### 2. Tests en conditions réelles
 Avant de faire connaître Bandua, il doit avoir fait ses preuves.
 - Décharger de vraies cartes de mes caméras : RED, ARRI, Blackmagic, et quelques caméras moins pro
 - Provoquer les pannes : débrancher un disque en pleine copie, remplir un disque, corrompre un fichier, et vérifier que Bandua réagit comme il faut
+- ✅ Premier essai ARRIRAW (Alexa Mini, CFast 2.0, sur Mac) : Bandua était bien plus lent que le Clone Tool de Resolve, avec un débit en dents de scie. Cause : un fichier par image, et pour chacun une écriture forcée sur le disque (F_FULLFSYNC) et des étapes faites l'une après l'autre. Corrigé (1er décembre 2026) :
+  - copie à la chaîne : lecture de la carte, hash et écriture sur chaque disque en même temps, sans attendre la fin de chaque fichier ;
+  - tout copier, puis une seule synchronisation complète par disque, puis relecture des disques et de la carte en parallèle (deux destinations sur le même disque sont relues l'une après l'autre) ;
+  - mêmes garanties qu'avant (relecture sans cache, double lecture de la carte, surveillance de la source, `.bandua-part` et `.HASH_ERREUR`). En simulation (carte à 450 Mo/s, deux disques, carte relue), 75 s avant, 34 s après. À confirmer sur une vraie carte.
 - Faire tester une bêta à quelques collègues
 - Remettre Linux le jour où je pourrai le tester
 

@@ -29,6 +29,8 @@ pub struct AlignedBuf {
 
 // Le tampon possède sa mémoire, comme un Vec<u8>.
 unsafe impl Send for AlignedBuf {}
+// Partage en lecture seule (&[u8]) entre fils : sans risque.
+unsafe impl Sync for AlignedBuf {}
 
 impl AlignedBuf {
     pub fn new(len: usize) -> Self {
@@ -142,29 +144,137 @@ pub fn read_sized(
     buf: &mut [u8],
     mut chunk: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), ReadError> {
-    let mut total = 0u64;
-    while total < size {
-        // On demande toujours le tampon entier (taille alignée) ; le système
-        // renvoie moins à la fin du fichier.
-        let n = match f.read(buf) {
-            Ok(n) => n,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(ReadError::Io(e)),
-        };
-        if n == 0 {
-            return Err(ReadError::Short(total));
-        }
-        if total + n as u64 > size {
-            return Err(ReadError::Long);
-        }
+    let mut r = SizedReader::new(size);
+    while let Some(n) = r.next(f, buf)? {
         chunk(&buf[..n]).map_err(ReadError::Abort)?;
-        total += n as u64;
     }
-    match f.metadata() {
-        Ok(md) if md.len() > size => Err(ReadError::Long),
-        Ok(md) if md.len() < size => Err(ReadError::Short(md.len())),
-        Ok(_) => Ok(()),
-        Err(e) => Err(ReadError::Io(e)),
+    Ok(())
+}
+
+/// Lecture bornée bloc par bloc, pour un appelant qui fournit un tampon
+/// différent à chaque bloc (copie à la chaîne). Mêmes garanties que
+/// `read_sized` : jamais de lecture au-delà de la taille attendue, et
+/// contrôle final de la taille du fichier.
+pub struct SizedReader {
+    size: u64,
+    total: u64,
+    done: bool,
+}
+
+impl SizedReader {
+    pub fn new(size: u64) -> Self {
+        SizedReader { size, total: 0, done: false }
+    }
+
+    /// Lit le bloc suivant dans `buf` (taille alignée). `Ok(None)` quand le
+    /// fichier est lu en entier et que sa taille est toujours la bonne.
+    pub fn next(&mut self, f: &mut File, buf: &mut [u8]) -> Result<Option<usize>, ReadError> {
+        if self.done {
+            return Ok(None);
+        }
+        if self.total >= self.size {
+            self.done = true;
+            return match f.metadata() {
+                Ok(md) if md.len() > self.size => Err(ReadError::Long),
+                Ok(md) if md.len() < self.size => Err(ReadError::Short(md.len())),
+                Ok(_) => Ok(None),
+                Err(e) => Err(ReadError::Io(e)),
+            };
+        }
+        loop {
+            // On demande toujours le tampon entier (taille alignée) ; le système
+            // renvoie moins à la fin du fichier.
+            let n = match f.read(buf) {
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(ReadError::Io(e)),
+            };
+            if n == 0 {
+                return Err(ReadError::Short(self.total));
+            }
+            if self.total + n as u64 > self.size {
+                return Err(ReadError::Long);
+            }
+            self.total += n as u64;
+            return Ok(Some(n));
+        }
+    }
+}
+
+/// Fin d'écriture d'un fichier : ses données partent vers le disque.
+/// - macOS : fsync (rapide, sans vider la mémoire interne du disque : la
+///   F_FULLFSYNC est faite une seule fois par disque, voir `flush_volume`) ;
+/// - Windows : FlushFileBuffers ;
+/// - Linux : rien ici, un seul syncfs par disque suffit (`flush_volume`).
+pub fn finish_file(f: &File) -> io::Result<()> {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        use std::os::unix::io::AsRawFd;
+        if unsafe { libc::fsync(f.as_raw_fd()) } == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let _ = f;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux", target_os = "android")))]
+    {
+        f.sync_all()
+    }
+}
+
+/// Après toutes les écritures sur un disque, une seule synchronisation
+/// complète pour que tout soit physiquement écrit avant la relecture :
+/// - macOS : F_FULLFSYNC (vide aussi la mémoire interne du disque), via un
+///   fichier écrit sur ce disque (`sample`) ;
+/// - Linux : syncfs sur le dossier de destination ;
+/// - Windows : rien de plus, chaque fichier a déjà été synchronisé.
+pub fn flush_volume(_dir: &Path, _sample: Option<&Path>) -> io::Result<()> {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        match _sample {
+            Some(p) => File::open(p)?.sync_all(),
+            None => Ok(()),
+        }
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use std::os::unix::io::AsRawFd;
+        let d = File::open(_dir)?;
+        if unsafe { libc::syncfs(d.as_raw_fd()) } == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux", target_os = "android")))]
+    {
+        Ok(())
+    }
+}
+
+/// Identifiant du disque qui contient `p`, pour ne pas relire en parallèle
+/// deux destinations situées sur le même disque.
+pub fn device_key(p: &Path) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match std::fs::metadata(p) {
+            Ok(m) => format!("dev:{}", m.dev()),
+            Err(_) => p.display().to_string(),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        // Windows : la lettre du lecteur (ou le partage réseau)
+        p.components()
+            .next()
+            .map(|c| c.as_os_str().to_string_lossy().to_ascii_uppercase())
+            .unwrap_or_else(|| p.display().to_string())
     }
 }
 
