@@ -33,10 +33,11 @@ Une appli de déchargement qui n'est pas irréprochable ne sert à rien. C'est l
 Avant de faire connaître Bandua, il doit avoir fait ses preuves.
 - Décharger de vraies cartes de mes caméras : RED, ARRI, Blackmagic, et quelques caméras moins pro
 - Provoquer les pannes : débrancher un disque en pleine copie, remplir un disque, corrompre un fichier, et vérifier que Bandua réagit comme il faut
-- ✅ Premier essai ARRIRAW (Alexa Mini, CFast 2.0, sur Mac) : Bandua était bien plus lent que le Clone Tool de Resolve, avec un débit en dents de scie. Cause : un fichier par image, et pour chacun une écriture forcée sur le disque (F_FULLFSYNC) et des étapes faites l'une après l'autre. Corrigé (1er décembre 2026) :
-  - copie à la chaîne : lecture de la carte, hash et écriture sur chaque disque en même temps, sans attendre la fin de chaque fichier ;
+- ✅ Premier essai ARRIRAW (Alexa Mini, MXF/ARRIRAW sur CFast 2.0, sur Mac) : Bandua était bien plus lent que le Clone Tool de Resolve, avec un débit en dents de scie. Causes : toutes les étapes se faisaient l'une après l'autre (pendant l'écriture, la carte attendait, et inversement), les destinations et la carte étaient relues l'une après l'autre, et une écriture forcée sur le disque (F_FULLFSYNC) suivait chaque fichier, ce qui pèse surtout sur les séquences d'images (.ari, DNG). Corrigé (1er décembre 2026) :
+  - copie à la chaîne : lecture de la carte, hash et écriture sur chaque disque en même temps, sans attendre la fin de chaque bloc ni de chaque fichier ;
   - tout copier, puis une seule synchronisation complète par disque, puis relecture des disques et de la carte en parallèle (deux destinations sur le même disque sont relues l'une après l'autre) ;
   - mêmes garanties qu'avant (relecture sans cache, double lecture de la carte, surveillance de la source, `.bandua-part` et `.HASH_ERREUR`). En simulation (carte à 450 Mo/s, deux disques, carte relue), 75 s avant, 34 s après. À confirmer sur une vraie carte.
+  - à vérifier sur Mac si l'écart persiste : les cartes ARRI sont en UDF, et la lecture sans cache sur ce système de fichiers pourrait être lente. Rappel aussi : avec « Relire la carte », la carte, souvent le support le plus lent, est lue deux fois.
 - Faire tester une bêta à quelques collègues
 - Remettre Linux le jour où je pourrai le tester
 

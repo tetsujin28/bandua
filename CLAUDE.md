@@ -23,7 +23,7 @@ Windows et macOS (binaire universel). Linux retiré le 8 novembre 2026 faute de 
 Une appli de déchargement qui n'est pas irréprochable ne sert à rien. Toute modification du chemin de copie doit préserver :
 - l'écriture en `.bandua-part` et le renommage final **seulement** si le hash correspond, sinon `.HASH_ERREUR` ;
 - la relecture des copies sans le cache système (`core/src/rawio.rs` : FILE_FLAG_NO_BUFFERING, F_NOCACHE + F_FULLFSYNC, posix_fadvise) ;
-- les performances sur les cartes à un fichier par image (ARRIRAW, DNG) : pas de synchronisation complète par fichier, mais une par disque (`rawio::finish_file` puis `rawio::flush_volume`), et aucune étape bloquante entre deux fichiers ;
+- les performances, en particulier sur les séquences d'images (.ari, DNG) : pas de synchronisation complète par fichier, mais une par disque (`rawio::finish_file` puis `rawio::flush_volume`), et aucune étape bloquante entre deux fichiers ;
 - la seconde lecture de la carte (option activée par défaut) et la surveillance de la source (taille et date avant et après chaque fichier, inventaire final) ;
 - les tests de pannes simulées. Ajouter un test pour tout nouveau cas.
 

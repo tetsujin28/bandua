@@ -996,7 +996,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// Carte à un fichier par image (ARRIRAW) : beaucoup de petits fichiers,
+    /// Séquence d'images (.ari, DNG) : beaucoup de petits fichiers,
     /// trois destinations, résultats dans l'ordre et un seul par fichier
     #[test]
     fn many_frames_three_destinations() {

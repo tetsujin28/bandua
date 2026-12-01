@@ -7,7 +7,7 @@
 //!    Les fichiers sont écrits en `.bandua-part`.
 //! 2. Une seule synchronisation complète par disque (F_FULLFSYNC sous macOS,
 //!    syncfs sous Linux) au lieu d'une par fichier : c'était le goulot
-//!    d'étranglement sur les cartes à un fichier par image (ARRIRAW, DNG…).
+//!    d'étranglement sur les séquences d'images (.ari, DNG…).
 //! 3. Vérification : chaque disque de destination est relu sans cache, et la
 //!    carte est relue une seconde fois (option), tous en parallèle. Deux
 //!    destinations situées sur le même disque sont relues l'une après l'autre.
