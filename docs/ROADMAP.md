@@ -1,7 +1,7 @@
 # Bandua : où j'en suis et ce qui vient
 
 Mes notes de travail sur Bandua : l'état du projet, mes choix et la suite.
-Dernière mise à jour : 22 novembre 2026 (v0.3.0 publiée : badge de version et réglages).
+Dernière mise à jour : 1er décembre 2026 (copie à la chaîne et vérification en parallèle, après un premier essai ARRIRAW).
 
 ## Le projet
 
@@ -13,7 +13,7 @@ C'est l'application sœur d'**Ataecina**, mon outil de récupération et de rép
 
 - Dépôt : https://github.com/tetsujin28/bandua (public)
 - Site : https://tetsujin28.github.io
-- Version publiée : v0.3.0 (pré-version bêta, 22 novembre 2026)
+- Version publiée : v0.3.0 (pré-version bêta, 22 novembre 2026). La v0.3.1 (copie à la chaîne, vérification en parallèle) est fusionnée dans `main`, sa Release reste à publier.
 
 ## Feuille de route, par ordre de priorité
 
@@ -28,12 +28,16 @@ Une appli de déchargement qui n'est pas irréprochable ne sert à rien. C'est l
 - ✅ Interface plus claire : cercle « copié » qui suit la barre orange puis « vérification / patientez » et « terminé / vérifié » en vert, un seul mot sous le pourcentage, compteur de fichiers dès l'analyse, version dans « À propos », clic sur une destination pour ouvrir le dossier copié
 - Pistes écartées pour l'instant, à rouvrir si les tests le justifient :
   - macOS : mesurer avec `mincore` ce qui reste en cache et l'invalider avec `msync`, plus une option « vérification stricte » qui démonte et remonte le disque
-  - tout copier puis tout vérifier, en relisant les disques et la carte en parallèle (environ deux fois plus rapide avec deux disques et la relecture de la carte)
 
 ### 2. Tests en conditions réelles
 Avant de faire connaître Bandua, il doit avoir fait ses preuves.
 - Décharger de vraies cartes de mes caméras : RED, ARRI, Blackmagic, et quelques caméras moins pro
 - Provoquer les pannes : débrancher un disque en pleine copie, remplir un disque, corrompre un fichier, et vérifier que Bandua réagit comme il faut
+- ✅ Premier essai ARRIRAW (Alexa Mini, MXF/ARRIRAW sur CFast 2.0, sur Mac) : Bandua était bien plus lent que le Clone Tool de Resolve, avec un débit en dents de scie. Causes : toutes les étapes se faisaient l'une après l'autre (pendant l'écriture, la carte attendait, et inversement), les destinations et la carte étaient relues l'une après l'autre, et une écriture forcée sur le disque (F_FULLFSYNC) suivait chaque fichier, ce qui pèse surtout sur les séquences d'images (.ari, DNG). Corrigé (1er décembre 2026) :
+  - copie à la chaîne : lecture de la carte, hash et écriture sur chaque disque en même temps, sans attendre la fin de chaque bloc ni de chaque fichier ;
+  - tout copier, puis une seule synchronisation complète par disque, puis relecture des disques et de la carte en parallèle (deux destinations sur le même disque sont relues l'une après l'autre) ;
+  - mêmes garanties qu'avant (relecture sans cache, double lecture de la carte, surveillance de la source, `.bandua-part` et `.HASH_ERREUR`). En simulation (carte à 450 Mo/s, deux disques, carte relue), 75 s avant, 34 s après. À confirmer sur une vraie carte.
+  - à vérifier sur Mac si l'écart persiste : les cartes ARRI sont en UDF, et la lecture sans cache sur ce système de fichiers pourrait être lente. Rappel aussi : avec « Relire la carte », la carte, souvent le support le plus lent, est lue deux fois.
 - Faire tester une bêta à quelques collègues
 - Remettre Linux le jour où je pourrai le tester
 
@@ -84,9 +88,10 @@ ShotPut Pro est bien plus mûr : automatisation, presets, pause, contrôles de l
 
 Mon objectif n'est pas de remplacer ShotPut sur un long métrage. Je veux que Bandua devienne l'outil gratuit et sérieux des petites équipes, des courts métrages, des indépendants et des étudiants, qui copient encore trop souvent leurs cartes à la main sans aucune vérification.
 
-## Ce qui existe déjà (v0.3.0)
+## Ce qui existe déjà (v0.3.1)
 
-- Copie vers plusieurs destinations en une lecture, vérification par relecture, contrôle de l'espace libre
+- Copie vers plusieurs destinations en une lecture, à la chaîne (lecture, hash et écritures en même temps), vérification par relecture, contrôle de l'espace libre
+- Vérification en parallèle une fois la carte copiée : chaque disque et la carte sont relus en même temps, avec une seule synchronisation complète par disque
 - Relecture des copies sans le cache système, carte lue deux fois (option), carte surveillée pendant le déchargement
 - Écriture en `.bandua-part`, renommage seulement si le hash correspond, sinon `.HASH_ERREUR`
 - Dossier daté `AAAA-MM-JJ_HHMM_PROJET_JOUR_CAMERA_CARTE` dans chaque destination, fichiers système ignorés, dates de modification d'origine conservées
@@ -101,6 +106,7 @@ Mon objectif n'est pas de remplacer ShotPut sur un long métrage. Je veux que Ba
 - README en anglais, français et espagnol, avec captures dans chaque langue
 - Release GitHub remplie automatiquement à chaque publication
 - v0.3.0 : numéro de version en haut à droite, avec « vX.Y.Z disponible » quand GitHub a une version plus récente (une requête au lancement, désactivable), et une fenêtre de Réglages. Même fonction dans Lugus Transfer, Bandua MHL Companion et Ataecina. Pas de mise à jour automatique en un clic.
+- v0.3.1 : copie à la chaîne et vérification en parallèle, après un premier essai ARRIRAW (Alexa Mini) bien plus lent que le Clone Tool de Resolve.
 
 ## Mes choix
 
@@ -115,6 +121,7 @@ Mon objectif n'est pas de remplacer ShotPut sur un long métrage. Je veux que Ba
 ```
 core/        moteur Rust (bandua-core) : copie, hash, clips, rapports, traductions, générateur PDF
   src/lib.rs      run(), scan(), verify_mhl(), folder_name(), hb()
+  src/pipeline.rs copie à la chaîne, une synchro par disque, vérification en parallèle
   src/clips.rs    regroupement des fichiers en clips par marque
   src/hash.rs     xxHash64 (par défaut), XXH3, MD5, SHA-1
   src/rawio.rs    lectures sans cache système, tampon aligné, lectures bornées

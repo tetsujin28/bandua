@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">Bandua user guide</h1>
-<p align="center"><b>Version 0.3.0 (beta) · Windows and macOS</b></p>
+<p align="center"><b>Version 0.3.1 (beta) · Windows and macOS</b></p>
 <p align="center">
   <b>English</b> · <a href="GUIDE.fr.md">Français</a> · <a href="GUIDE.es.md">Español</a>
 </p>
@@ -157,10 +157,10 @@ During the offload, **do not remove the card or the drives**.
 
 <p align="center"><img src="guide/07_progress_en.png" width="860" alt="Offload in progress"></p>
 
-1. The **ring** shows how much of the card has been copied (like the orange bar), with a word under the percentage: *copy*, *re-read*, *verify*, then *wait* during the final checks.
+1. The **ring** shows how much of the card has been copied (like the orange bar), with *copy* under the percentage. Once the card is copied, it reads *verifying* and *wait* while the drives and the card are read back, with the message "Copy finished. Reading back the drives and the card in parallel…".
 2. The **counters** show speed, time remaining, time elapsed and the number of verified files.
-3. The **bars** track copy and verification separately.
-4. The **current clip** is highlighted, with its own progress. Each clip then turns **VERIFIED** (green) or **ERROR** (red).
+3. The **bars** track the copy (orange), then the verification (blue), which starts once the whole card is copied.
+4. The **clip being copied** is highlighted, with its own progress. During verification, each clip turns **VERIFIED** (green) or **ERROR** (red), not necessarily in order.
 5. The button becomes **Cancel** (see section 8).
 
 ### Step 6: read the result
@@ -183,6 +183,8 @@ Click **New offload**. The destinations and the project info (project, day, came
 ## 5. What Bandua does during the copy
 
 All of this happens in the background, with nothing for you to set. It is what makes the green ring worth trusting.
+
+Bandua works in two stages. First **the copy**: the card is read only once, and reading, hashing and writing to every drive happen at the same time. Then **the verification**: once the whole card is copied and physically written to the drives, every drive and the card are read back in parallel (two destinations on the same drive are read one after the other).
 
 1. **Safe copy.** Each file is first written under a temporary name (`.bandua-part`). It only gets its real name **once verified**. A file with its final name is therefore a checked file.
 2. **Verification on the drive, not in memory.** The copy is read back from the destination drive with the system cache bypassed. It really is the drive that gets checked, not a copy still sitting in RAM. If a volume refuses the bypass, the log and the PDF say so.
@@ -248,7 +250,7 @@ Bandua MHL Companion is available for Windows and macOS on the [Releases page](h
 
 ### Cancelling
 
-Click **Cancel**, then **Confirm cancel** within three seconds (two clicks, to avoid cancelling by accident). Bandua stops cleanly and leaves no `.bandua-part` file behind. The **✕ CANCELLED** banner reminds you not to format the card.
+Click **Cancel**, then **Confirm cancel** within three seconds (two clicks, to avoid cancelling by accident). Bandua stops cleanly and leaves no `.bandua-part` file behind. If you cancel during the copy, nothing has been verified yet: no file is kept. The **✕ CANCELLED** banner reminds you not to format the card.
 
 ### When something goes wrong
 

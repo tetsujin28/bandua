@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">Bandua, manual de uso</h1>
-<p align="center"><b>Versión 0.3.0 (beta) · Windows y macOS</b></p>
+<p align="center"><b>Versión 0.3.1 (beta) · Windows y macOS</b></p>
 <p align="center">
   <a href="GUIDE.md">English</a> · <a href="GUIDE.fr.md">Français</a> · <b>Español</b>
 </p>
@@ -157,10 +157,10 @@ Durante el volcado, **no retires ni la tarjeta ni los discos**.
 
 <p align="center"><img src="guide/07_progress_es.png" width="860" alt="Volcado en curso"></p>
 
-1. El **círculo** indica la parte de la tarjeta ya copiada (como la barra naranja), con una palabra bajo el porcentaje: *copia*, *relectura*, *verificación* y luego *espere* durante los últimos controles.
+1. El **círculo** indica la parte de la tarjeta ya copiada (como la barra naranja), con *copia* bajo el porcentaje. Una vez copiada la tarjeta, muestra *verificando* y *espere* mientras se releen los discos y la tarjeta, con el mensaje «Copia terminada. Releyendo los discos y la tarjeta en paralelo…».
 2. Los **contadores** dan la velocidad, el tiempo restante, el tiempo transcurrido y el número de archivos verificados.
-3. Las **barras** siguen por separado la copia y la verificación.
-4. El **clip en curso** aparece resaltado, con su propio progreso. Después, cada clip pasa a **VERIFICADO** (verde) o **ERROR** (rojo).
+3. Las **barras** siguen la copia (naranja) y luego la verificación (azul), que empieza cuando toda la tarjeta está copiada.
+4. El **clip que se está copiando** aparece resaltado, con su propio progreso. Durante la verificación, cada clip pasa a **VERIFICADO** (verde) o **ERROR** (rojo), no necesariamente en orden.
 5. El botón pasa a **Cancelar** (ver la sección 8).
 
 ### Paso 6: leer el resultado
@@ -183,6 +183,8 @@ Haz clic en **Nuevo volcado**. Los destinos y los datos del proyecto (proyecto, 
 ## 5. Lo que hace Bandua durante la copia
 
 Todo esto ocurre en segundo plano, sin que tengas que ajustar nada. Es lo que permite fiarse del círculo verde.
+
+Bandua trabaja en dos tiempos. Primero **la copia**: la tarjeta se lee una sola vez, y la lectura, el cálculo del hash y la escritura en cada disco se hacen a la vez. Después **la verificación**: una vez copiada toda la tarjeta y escrita físicamente en los discos, cada disco y la tarjeta se releen en paralelo (dos destinos en un mismo disco se releen uno tras otro).
 
 1. **Copia segura.** Cada archivo se escribe primero con un nombre temporal (`.bandua-part`). Solo recibe su nombre real **una vez verificado**. Un archivo con su nombre definitivo es, por tanto, un archivo controlado.
 2. **Verificación en el disco, no en memoria.** La copia se relee desde el disco de destino evitando la caché del sistema. Se verifica de verdad el disco, y no una copia que se ha quedado en la memoria RAM. Si un volumen no permite evitar la caché, el log y el PDF lo indican.
@@ -248,7 +250,7 @@ Bandua MHL Companion está disponible para Windows y macOS en la [página de Rel
 
 ### Cancelar
 
-Haz clic en **Cancelar** y luego en **Confirmar la cancelación** antes de tres segundos (dos clics, para evitar una cancelación accidental). Bandua se detiene limpiamente y no deja ningún archivo `.bandua-part`. La franja **✕ CANCELADO** recuerda que no hay que formatear la tarjeta.
+Haz clic en **Cancelar** y luego en **Confirmar la cancelación** antes de tres segundos (dos clics, para evitar una cancelación accidental). Bandua se detiene limpiamente y no deja ningún archivo `.bandua-part`. Si cancelas durante la copia, todavía no se ha verificado nada: no se conserva ningún archivo. La franja **✕ CANCELADO** recuerda que no hay que formatear la tarjeta.
 
 ### En caso de error
 

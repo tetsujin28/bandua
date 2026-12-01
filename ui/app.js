@@ -2,7 +2,7 @@
 // Fonctionne dans l'app Tauri (window.__TAURI__) ou en mode démo dans un navigateur.
 "use strict";
 
-let VERSION = "0.3.0"; // remplacé au démarrage par la version de l'application (tauri.conf.json)
+let VERSION = "0.3.1"; // remplacé au démarrage par la version de l'application (tauri.conf.json)
 const $ = (id) => document.getElementById(id);
 const store = {
   get(k, d) { try { const v = localStorage.getItem("bandua." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -152,8 +152,9 @@ function demoBackend() {
       cancelled = false;
       handler({ type: "started", total_files: files.length, total_bytes: info.total_bytes, work_bytes: work, folder_name: folder });
       handler({ type: "log", level: "info", message: t("log_summary", { card: info.card_label, n: files.length, size: fmtBytes(info.total_bytes), brand: "RED", d: job.destinations.length }) });
-      let i = 0, inFile = 0, done = 0;
-      const t0 = performance.now(), results = [], RATE = 1_050_000_000;
+      // Comme le moteur : toute la carte est copiée, puis les disques et la carte sont relus en parallèle
+      let i = 0, inFile = 0, copied = 0, verified = 0, v = 0;
+      const t0 = performance.now(), results = [], RATE = 1_050_000_000, total = info.total_bytes, vtotal = total * n;
       handler({ type: "file", index: 0, rel: files[0].rel, size: files[0].size });
       timer = setInterval(() => {
         if (cancelled) {
@@ -164,19 +165,20 @@ function demoBackend() {
         }
         let budget = RATE * 0.08 * SCALE;
         while (budget > 0 && i < files.length) {
-          const f = files[i], need = f.size * (1 + n) - inFile, step = Math.min(need, budget);
-          inFile += step; done += step; budget -= step;
-          if (inFile >= f.size * (1 + n)) {
-            const h = hex();
+          const f = files[i], step = Math.min(f.size - inFile, budget);
+          inFile += step; copied += step; budget -= step;
+          if (inFile >= f.size) { i++; inFile = 0; if (i < files.length) handler({ type: "file", index: i, rel: files[i].rel, size: files[i].size }); }
+        }
+        if (i >= files.length) {
+          verified = Math.min(vtotal, verified + budget * Math.max(1, n));
+          while (v < files.length && verified >= files.slice(0, v + 1).reduce((a, f) => a + f.size, 0) * n) {
+            const f = files[v], h = hex();
             const r = { rel: f.rel, size: f.size, source_hash: h, dests: job.destinations.map(() => ({ hash: h, ok: true })), ok: true, error: null, uncached: true };
-            results.push(r);
-            handler({ type: "file_result", index: i, result: r });
-            i++; inFile = 0;
-            if (i < files.length) handler({ type: "file", index: i, rel: files[i].rel, size: files[i].size });
+            results.push(r); handler({ type: "file_result", index: v, result: r }); v++;
           }
         }
-        handler({ type: "progress", done, total: work, phase: inFile > (files[i]?.size ?? 0) ? "verify" : "copy", file_index: Math.min(i, files.length - 1) });
-        if (i >= files.length) {
+        handler({ type: "progress", done: copied + verified, total: work, phase: i < files.length ? "copy" : "verify", file_index: Math.min(i, files.length - 1), copied, verified });
+        if (v >= files.length) {
           clearInterval(timer);
           const secs = (performance.now() - t0) / 1000 * SCALE;
           handler({ type: "log", level: "ok", message: t("log_done", { n: files.length, s: Math.round(secs), r: Math.round(info.total_bytes / 1e6 / secs) }) });
@@ -466,7 +468,8 @@ function setClip(k, state, frac = 0, label) {
     : state === "err" ? `<span class="st err"><span class="dot"></span>${esc(t(label))}</span>`
     : state === "run" ? `<span class="st run"><span class="dot"></span>${Math.round(frac * 100)} %</span><span class="mini"><span style="width:${frac * 100}%"></span></span>`
     : `<span class="st wait"><span class="dot"></span>${esc(t("pending"))}</span>`;
-  $("clip" + k).classList.toggle("active", state === "run");
+  // en déchargement, seul le clip en cours de copie est surligné
+  $("clip" + k).classList.toggle("active", state === "run" && (S.mode === "reverify" || S.activeClip === k));
 }
 
 // ------------------------------------------------------------------ Déchargement
@@ -533,14 +536,26 @@ function onEvent(e) {
       Object.assign(S, { work: e.work_bytes, totalBytes: e.total_bytes, totalFiles: e.total_files, n: e.work_bytes / e.total_bytes - 1 || 1,
         completedBytes: 0, filesDone: 0, t0: now(), samples: [] });
       S.fileSizes = [];
+      // suivi de la copie et des fichiers vérifiés, clip par clip
+      Object.assign(S, { activeClip: null, lastCopied: 0, fileStartCopied: 0, clipCopy: (S.tableClips || []).map(() => 0), clipFiles: (S.tableClips || []).map(() => 0) });
       if (S.mode === "reverify") S.n = 0; else $("fname").textContent = e.folder_name;
       $("filesDone").textContent = `0/${e.total_files}`;
       break;
     case "file": {
+      // le fichier précédent est entièrement copié
+      const kp = S.fileToClip[S.curIndex];
+      if (S.mode !== "reverify" && kp != null && S.curIndex >= 0) {
+        S.clipCopy[kp] += S.fileSizes[S.curIndex] || 0;
+        if (S.clipState[kp][0] === "run") setClip(kp, "run", Math.min(1, S.clipCopy[kp] / S.tableClips[kp].bytes));
+      }
+      S.fileStartCopied = S.lastCopied || 0;
       S.curIndex = e.index; S.fileSizes[e.index] = e.size;
       $("cur").innerHTML = `<b>${esc(e.rel.split("/").pop())}</b>  ${esc(e.rel)}`;
       const k = S.fileToClip[e.index];
+      if (S.activeClip != null && S.activeClip !== k) $("clip" + S.activeClip)?.classList.remove("active");
+      S.activeClip = k;
       if (k != null && S.clipState[k][0] === "wait") setClip(k, "run", 0);
+      else if (k != null && S.clipState[k][0] === "run") $("clip" + k)?.classList.add("active");
       if (k != null) $("clip" + k)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       break;
     }
@@ -549,7 +564,12 @@ function onEvent(e) {
       const r = e.result; S.filesDone++;
       S.completedBytes += r.size * (1 + S.n);
       const k = S.fileToClip[e.index];
-      if (k != null) {
+      if (k != null && S.mode !== "reverify") {
+        // les fichiers sont vérifiés en parallèle, pas forcément dans l'ordre
+        S.clipFiles[k]++;
+        if (!r.ok) setClip(k, "err", 0, "st_error");
+        else if (S.clipState[k][0] !== "err" && S.clipFiles[k] >= S.tableClips[k].files.length) setClip(k, "ok");
+      } else if (k != null) {
         if (!r.ok) setClip(k, "err", 0, S.mode === "reverify" ? (r.dests.length ? "st_mismatch" : "st_missing") : "st_error");
         S.clipDone[k] += r.size;
         const cl = S.tableClips[k];
@@ -572,31 +592,32 @@ function progress(e) {
   while (S.samples.length > 2 && tt - S.samples[0][0] > 3) S.samples.shift();
   const [t1, d1] = S.samples[0];
   const rate = tt > t1 ? (e.done - d1) / (tt - t1) : 0;
-  // Répartition copie / vérification
-  const size = S.fileSizes[S.curIndex] || 0;
-  const inFile = Math.max(0, e.done - S.completedBytes);
-  const copyBytes = S.completedBytes / (1 + S.n) + Math.min(inFile, size);
-  const verBytes = S.completedBytes / (1 + S.n) * S.n + Math.max(0, inFile - size);
-  const pc = S.totalBytes ? copyBytes / S.totalBytes : 0, pv = S.totalBytes ? verBytes / (S.totalBytes * S.n) : 0;
+  // Le moteur copie toute la carte, puis relit les disques et la carte en parallèle :
+  // la barre orange suit la copie, la bleue la vérification.
+  const copied = e.copied || 0, verified = e.verified || 0;
+  S.lastCopied = copied;
+  const pc = S.totalBytes ? Math.min(1, copied / S.totalBytes) : 0;
+  const pv = S.totalBytes && S.n ? Math.min(1, verified / (S.totalBytes * S.n)) : 0;
+  const verifying = e.phase === "verify";
   $("barCopy").style.width = pc * 100 + "%"; $("pCopy").textContent = Math.floor(pc * 100) + " %";
   $("barVerify").style.width = pv * 100 + "%"; $("pVerify").textContent = Math.floor(pv * 100) + " %";
   // Le cercle montre la part de la carte déjà copiée : c'est le même chiffre que la barre orange
-  const pr = Math.min(1, pc);
-  $("pct").textContent = Math.floor(pr * 100);
-  $("ringArc").style.strokeDashoffset = 414.69 * (1 - pr);
-  const verifying = inFile > size;
-  const rereading = S.reread && inFile > size * (1 + S.nDest);
+  $("pct").textContent = Math.floor(pc * 100);
+  $("ringArc").style.strokeDashoffset = 414.69 * (1 - pc);
   // Copie terminée mais vérification en cours : on le dit clairement, la carte ne doit pas être retirée
-  if (pc >= 1) { ringLabel("ring_verifying"); $("phase").textContent = t("ph_wait"); }
-  else $("phase").textContent = t(rereading ? "ph_source" : verifying ? "ph_verify" : "ph_copy");
+  if (verifying) {
+    ringLabel("ring_verifying"); $("phase").textContent = t("ph_wait");
+    $("cur").textContent = t("cur_verifying");
+  } else $("phase").textContent = t("ph_copy");
   setChip("run", verifying ? "chip_verify" : "chip_copy");
+  if (verifying && S.mode !== "reverify" && S.activeClip != null) { $("clip" + S.activeClip)?.classList.remove("active"); S.activeClip = null; }
   $("speed").innerHTML = rate ? `${Math.round(rate / 1e6)}<small style="font-size:11px;color:var(--muted)"> ${esc(t("mbs"))}</small>` : "-";
   $("eta").textContent = rate ? fmtTime((e.total - e.done) / rate) : "-";
   $("elapsed").textContent = fmtTime(tt - S.t0);
   const k = S.fileToClip[S.curIndex];
-  if (k != null && S.clipState[k][0] === "run") {
-    const cl = S.tableClips[k];
-    setClip(k, "run", Math.min(1, (S.clipDone[k] + Math.min(inFile / (1 + S.n), size)) / cl.bytes));
+  if (!verifying && k != null && S.clipState[k][0] === "run") {
+    const size = S.fileSizes[S.curIndex] || 0;
+    setClip(k, "run", Math.min(1, (S.clipCopy[k] + Math.min(copied - S.fileStartCopied, size)) / S.tableClips[k].bytes));
   }
 }
 

@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">Bandua, mode d'emploi</h1>
-<p align="center"><b>Version 0.3.0 (bêta) · Windows et macOS</b></p>
+<p align="center"><b>Version 0.3.1 (bêta) · Windows et macOS</b></p>
 <p align="center">
   <a href="GUIDE.md">English</a> · <b>Français</b> · <a href="GUIDE.es.md">Español</a>
 </p>
@@ -157,10 +157,10 @@ Pendant le déchargement, **ne retirez ni la carte ni les disques**.
 
 <p align="center"><img src="guide/07_progress_fr.png" width="860" alt="Déchargement en cours"></p>
 
-1. Le **cercle** indique la part de la carte déjà copiée (comme la barre orange), avec un mot sous le pourcentage : *copie*, *relecture*, *vérification*, puis *patientez* pendant les derniers contrôles.
+1. Le **cercle** indique la part de la carte déjà copiée (comme la barre orange), avec *copie* sous le pourcentage. Une fois la carte copiée, il affiche *vérification* et *patientez* pendant que les disques et la carte sont relus, avec le message « Copie terminée. Relecture des disques et de la carte en parallèle… ».
 2. Les **compteurs** donnent le débit, le temps restant, le temps écoulé et le nombre de fichiers vérifiés.
-3. Les **barres** suivent séparément la copie et la vérification.
-4. Le **clip en cours** est surligné, avec sa propre progression. Chaque clip passe ensuite à **VÉRIFIÉ** (vert) ou **ERREUR** (rouge).
+3. Les **barres** suivent séparément la copie (orange), puis la vérification (bleu), qui commence quand toute la carte est copiée.
+4. Le **clip en cours de copie** est surligné, avec sa propre progression. Pendant la vérification, chaque clip passe à **VÉRIFIÉ** (vert) ou **ERREUR** (rouge), pas forcément dans l'ordre.
 5. Le bouton devient **Annuler** (voir la section 8).
 
 ### Étape 6 : lire le résultat
@@ -183,6 +183,8 @@ Cliquez sur **Nouveau déchargement**. Les destinations et les informations du p
 ## 5. Ce que Bandua fait pendant la copie
 
 Ce qui suit se passe en arrière-plan, sans réglage de votre part. C'est ce qui permet de faire confiance au cercle vert.
+
+Bandua travaille en deux temps. D'abord **la copie** : la carte est lue une seule fois, et la lecture, le calcul du hash et l'écriture sur chaque disque se font en même temps. Ensuite **la vérification** : une fois toute la carte copiée et écrite physiquement sur les disques, chaque disque et la carte sont relus en parallèle (deux destinations sur un même disque sont relues l'une après l'autre).
 
 1. **Copie sécurisée.** Chaque fichier est d'abord écrit sous un nom temporaire (`.bandua-part`). Il ne prend son vrai nom **qu'une fois vérifié**. Un fichier portant son nom définitif est donc un fichier contrôlé.
 2. **Vérification sur le disque, pas en mémoire.** La copie est relue depuis le disque de destination en contournant le cache du système. C'est donc bien le disque qui est vérifié, et non une copie restée en mémoire vive. Si un volume refuse ce contournement, le log et le PDF le signalent.
@@ -248,7 +250,7 @@ Bandua MHL Companion est disponible pour Windows et macOS sur la [page des Relea
 
 ### Annuler
 
-Cliquez sur **Annuler**, puis sur **Confirmer l'annulation** dans les trois secondes (deux clics, pour éviter une annulation accidentelle). Bandua s'arrête proprement et ne laisse aucun fichier `.bandua-part` derrière lui. Le bandeau **✕ ANNULÉ** rappelle de ne pas formater la carte.
+Cliquez sur **Annuler**, puis sur **Confirmer l'annulation** dans les trois secondes (deux clics, pour éviter une annulation accidentelle). Bandua s'arrête proprement et ne laisse aucun fichier `.bandua-part` derrière lui. Si vous annulez pendant la copie, rien n'a encore été vérifié : aucun fichier n'est gardé. Le bandeau **✕ ANNULÉ** rappelle de ne pas formater la carte.
 
 ### En cas d'erreur
 
