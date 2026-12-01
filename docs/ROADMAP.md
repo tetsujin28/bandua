@@ -13,7 +13,7 @@ C'est l'application sœur d'**Ataecina**, mon outil de récupération et de rép
 
 - Dépôt : https://github.com/tetsujin28/bandua (public)
 - Site : https://tetsujin28.github.io
-- Version publiée : v0.3.0 (pré-version bêta, 22 novembre 2026)
+- Version publiée : v0.3.0 (pré-version bêta, 22 novembre 2026). La v0.3.1 (copie à la chaîne, vérification en parallèle) est fusionnée dans `main`, sa Release reste à publier.
 
 ## Feuille de route, par ordre de priorité
 
@@ -88,9 +88,10 @@ ShotPut Pro est bien plus mûr : automatisation, presets, pause, contrôles de l
 
 Mon objectif n'est pas de remplacer ShotPut sur un long métrage. Je veux que Bandua devienne l'outil gratuit et sérieux des petites équipes, des courts métrages, des indépendants et des étudiants, qui copient encore trop souvent leurs cartes à la main sans aucune vérification.
 
-## Ce qui existe déjà (v0.3.0)
+## Ce qui existe déjà (v0.3.1)
 
-- Copie vers plusieurs destinations en une lecture, vérification par relecture, contrôle de l'espace libre
+- Copie vers plusieurs destinations en une lecture, à la chaîne (lecture, hash et écritures en même temps), vérification par relecture, contrôle de l'espace libre
+- Vérification en parallèle une fois la carte copiée : chaque disque et la carte sont relus en même temps, avec une seule synchronisation complète par disque
 - Relecture des copies sans le cache système, carte lue deux fois (option), carte surveillée pendant le déchargement
 - Écriture en `.bandua-part`, renommage seulement si le hash correspond, sinon `.HASH_ERREUR`
 - Dossier daté `AAAA-MM-JJ_HHMM_PROJET_JOUR_CAMERA_CARTE` dans chaque destination, fichiers système ignorés, dates de modification d'origine conservées
@@ -105,6 +106,7 @@ Mon objectif n'est pas de remplacer ShotPut sur un long métrage. Je veux que Ba
 - README en anglais, français et espagnol, avec captures dans chaque langue
 - Release GitHub remplie automatiquement à chaque publication
 - v0.3.0 : numéro de version en haut à droite, avec « vX.Y.Z disponible » quand GitHub a une version plus récente (une requête au lancement, désactivable), et une fenêtre de Réglages. Même fonction dans Lugus Transfer, Bandua MHL Companion et Ataecina. Pas de mise à jour automatique en un clic.
+- v0.3.1 : copie à la chaîne et vérification en parallèle, après un premier essai ARRIRAW (Alexa Mini) bien plus lent que le Clone Tool de Resolve.
 
 ## Mes choix
 
@@ -119,6 +121,7 @@ Mon objectif n'est pas de remplacer ShotPut sur un long métrage. Je veux que Ba
 ```
 core/        moteur Rust (bandua-core) : copie, hash, clips, rapports, traductions, générateur PDF
   src/lib.rs      run(), scan(), verify_mhl(), folder_name(), hb()
+  src/pipeline.rs copie à la chaîne, une synchro par disque, vérification en parallèle
   src/clips.rs    regroupement des fichiers en clips par marque
   src/hash.rs     xxHash64 (par défaut), XXH3, MD5, SHA-1
   src/rawio.rs    lectures sans cache système, tampon aligné, lectures bornées

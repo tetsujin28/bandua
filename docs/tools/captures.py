@@ -44,7 +44,7 @@ async def fresh(b,lang,accepted=True):
     await page.goto(URL)
     await page.add_style_tag(content=".demo{display:none!important}")
     return page
-async def versions_shots(b, lang, fresh, shot, newer="0.3.0"):
+async def versions_shots(b, lang, fresh, shot, newer="0.3.2"):
     """Badge « nouvelle version » et fenêtre de réglages, recherche de version simulée."""
     page = await fresh(b, lang)
     async def releases(route, *_):
@@ -73,7 +73,9 @@ async def main(lang):
         page=await fresh(b,lang,accepted=False); await page.clock.run_for(300); await shot(page,f"welcome_{lang}")
         await page.click("#mclose"); await page.clock.run_for(200); await shot(page,f"empty_{lang}")
         await prepare(page,lang); await shot(page,f"ready_{lang}")
-        await page.click("#go"); await page.clock.run_for(15000); await shot(page,f"offload_{lang}")
+        await page.click("#go"); await page.clock.run_for(5000)
+        await page.evaluate("document.querySelector(\"tr.active\")?.scrollIntoView({block:\"nearest\"})"); await page.wait_for_timeout(300)
+        await shot(page,f"offload_{lang}")
         for _ in range(3000):
             await page.clock.run_for(80)
             if await page.evaluate("document.querySelector('#banner .banner')!==null"): break

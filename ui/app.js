@@ -2,7 +2,7 @@
 // Fonctionne dans l'app Tauri (window.__TAURI__) ou en mode démo dans un navigateur.
 "use strict";
 
-let VERSION = "0.3.0"; // remplacé au démarrage par la version de l'application (tauri.conf.json)
+let VERSION = "0.3.1"; // remplacé au démarrage par la version de l'application (tauri.conf.json)
 const $ = (id) => document.getElementById(id);
 const store = {
   get(k, d) { try { const v = localStorage.getItem("bandua." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -468,7 +468,8 @@ function setClip(k, state, frac = 0, label) {
     : state === "err" ? `<span class="st err"><span class="dot"></span>${esc(t(label))}</span>`
     : state === "run" ? `<span class="st run"><span class="dot"></span>${Math.round(frac * 100)} %</span><span class="mini"><span style="width:${frac * 100}%"></span></span>`
     : `<span class="st wait"><span class="dot"></span>${esc(t("pending"))}</span>`;
-  $("clip" + k).classList.toggle("active", state === "run");
+  // en déchargement, seul le clip en cours de copie est surligné
+  $("clip" + k).classList.toggle("active", state === "run" && (S.mode === "reverify" || S.activeClip === k));
 }
 
 // ------------------------------------------------------------------ Déchargement
@@ -536,7 +537,7 @@ function onEvent(e) {
         completedBytes: 0, filesDone: 0, t0: now(), samples: [] });
       S.fileSizes = [];
       // suivi de la copie et des fichiers vérifiés, clip par clip
-      Object.assign(S, { lastCopied: 0, fileStartCopied: 0, clipCopy: (S.tableClips || []).map(() => 0), clipFiles: (S.tableClips || []).map(() => 0) });
+      Object.assign(S, { activeClip: null, lastCopied: 0, fileStartCopied: 0, clipCopy: (S.tableClips || []).map(() => 0), clipFiles: (S.tableClips || []).map(() => 0) });
       if (S.mode === "reverify") S.n = 0; else $("fname").textContent = e.folder_name;
       $("filesDone").textContent = `0/${e.total_files}`;
       break;
@@ -551,7 +552,10 @@ function onEvent(e) {
       S.curIndex = e.index; S.fileSizes[e.index] = e.size;
       $("cur").innerHTML = `<b>${esc(e.rel.split("/").pop())}</b>  ${esc(e.rel)}`;
       const k = S.fileToClip[e.index];
+      if (S.activeClip != null && S.activeClip !== k) $("clip" + S.activeClip)?.classList.remove("active");
+      S.activeClip = k;
       if (k != null && S.clipState[k][0] === "wait") setClip(k, "run", 0);
+      else if (k != null && S.clipState[k][0] === "run") $("clip" + k)?.classList.add("active");
       if (k != null) $("clip" + k)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       break;
     }
@@ -606,6 +610,7 @@ function progress(e) {
     $("cur").textContent = t("cur_verifying");
   } else $("phase").textContent = t("ph_copy");
   setChip("run", verifying ? "chip_verify" : "chip_copy");
+  if (verifying && S.mode !== "reverify" && S.activeClip != null) { $("clip" + S.activeClip)?.classList.remove("active"); S.activeClip = null; }
   $("speed").innerHTML = rate ? `${Math.round(rate / 1e6)}<small style="font-size:11px;color:var(--muted)"> ${esc(t("mbs"))}</small>` : "-";
   $("eta").textContent = rate ? fmtTime((e.total - e.done) / rate) : "-";
   $("elapsed").textContent = fmtTime(tt - S.t0);
