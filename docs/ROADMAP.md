@@ -50,10 +50,12 @@ Mon expérience du plateau me dit qu'une partie de ce que proposent les logiciel
 
 ### 4. Confort de plateau
 Choix du 14 décembre 2026 :
-- Fin de déchargement : un popup vert quand tout s'est bien passé, rouge en cas de problème majeur (plutôt qu'un son)
-- Éjection de la carte vérifiée
+- ✅ Fin de déchargement : une fenêtre verte quand tout s'est bien passé (résumé, rapport PDF, éjection), et le son de fin, désormais réglable dans les Réglages (activé par défaut). La version rouge viendra plus tard.
+- ✅ Éjection de la carte vérifiée, en un clic depuis cette fenêtre (macOS : `diskutil eject` ; Windows : commande « Éjecter » de l'Explorateur). Le disque système n'est jamais éjecté.
+- ✅ Jauge d'espace de l'écran Destinations : même calcul qu'au lancement, disque par disque, avec la marge ; deux destinations sur le même disque sont signalées.
+- ✅ Temps de chaque étape dans le log et le PDF : copie de la carte, écriture sur les disques, relecture de chaque disque, seconde lecture de la carte, avec le débit.
 - Détection des fichiers déjà copiés, fichier par fichier (pas seulement la carte présentée), à partir des MHL des dossiers datés trouvés sur les destinations. Elle sert aussi de reprise : après une annulation, on relance la carte et seuls les fichiers manquants sont copiés. Cela remplace une vraie pause, trop risquée dans la copie à la chaîne.
-- À décider : que faire des fichiers déjà copiés (ne copier que les nouveaux, compléter le dossier existant, ou prévenir et laisser choisir), la couleur du popup pour un simple avertissement, et l'ajout au log du temps de chaque phase (copie, synchronisation, relectures) pour exploiter les essais réels.
+- Fichiers déjà copiés (décidé le 14 décembre) : on complète le dossier d'origine. Bandua retrouve sur chaque destination le dossier daté dont le MHL contient les fichiers de la carte (même chemin, taille et date), ne copie que ce qui manque, réécrit MHL, PDF et JSON pour toute la carte, et ajoute une ligne à l'historique du log. Un disque qui n'a pas encore la carte reçoit un dossier du même nom.
 - Écartés : les presets par production (« Nouveau déchargement » garde déjà les informations d'une carte à l'autre) et la file d'attente de cartes. La pause est remplacée par la reprise ci-dessus.
 
 ### 5. Identité visuelle

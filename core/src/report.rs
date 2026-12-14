@@ -64,6 +64,36 @@ fn checks_line(s: &Summary) -> String {
     .join(" · ")
 }
 
+/// Une ligne par étape : « Copie de la carte : 6 min 10 s (410 MB/s) »
+fn phase_lines(s: &Summary) -> Vec<String> {
+    let l = s.job.lang.as_str();
+    s.phases
+        .iter()
+        .map(|p| {
+            let name = match p.step.as_str() {
+                "copy" => tr(l, "step_copy").to_string(),
+                "sync" => tr(l, "step_sync").to_string(),
+                "reread" => tr(l, "step_reread").to_string(),
+                _ => fill(tr(l, "step_verify"), &[("p", p.target.clone())]),
+            };
+            let rate = if p.bytes > 0 && p.secs > 0.0 {
+                format!(" ({:.0} MB/s)", p.bytes as f64 / 1_000_000.0 / p.secs)
+            } else {
+                String::new()
+            };
+            let sep = if l == "fr" { " : " } else { ": " };
+            // moins de 10 s : un chiffre après la virgule, sinon « 0 s » ne dit rien
+            let d = if p.secs < 10.0 {
+                let x = format!("{:.1} s", p.secs);
+                if l == "en" { x } else { x.replace('.', ",") }
+            } else {
+                duration(p.secs)
+            };
+            format!("{name}{sep}{d}{rate}")
+        })
+        .collect()
+}
+
 fn status_word(s: &Summary) -> &'static str {
     let l = s.job.lang.as_str();
     tr(l, if s.cancelled { "cancelled" } else if s.success() { "verified" } else { "errors" })
@@ -98,6 +128,13 @@ fn log_text(s: &Summary) -> String {
     row(&mut t, tr(l, "start"), s.started.format(df).to_string());
     row(&mut t, tr(l, "end"), s.finished.format(df).to_string());
     row(&mut t, tr(l, "duration"), format!("{} ({:.0} MB/s)", duration(s.duration_s), s.avg_mb_s));
+    for (i, line) in phase_lines(s).into_iter().enumerate() {
+        if i == 0 {
+            row(&mut t, tr(l, "steps"), line);
+        } else {
+            let _ = writeln!(t, "{:<18}  {line}", "");
+        }
+    }
     row(
         &mut t,
         tr(l, "volume"),
@@ -283,6 +320,17 @@ fn pdf_report(s: &Summary) -> Vec<u8> {
             y += 11.0;
         }
         p.text(m + 95.0, y, 8.5, Font::Regular, if s.uncached { INK } else { BAD }, line);
+    }
+    let steps = phase_lines(s);
+    if !steps.is_empty() {
+        y += 15.0;
+        p.text(m, y, 7.5, Font::Bold, MUTED, &up("steps"));
+        for (i, line) in steps.iter().enumerate() {
+            if i > 0 {
+                y += 11.0;
+            }
+            p.text(m + 95.0, y, 8.5, Font::Regular, INK, &fit(line, 420.0, 8.5, Font::Regular));
+        }
     }
     if !j.notes.trim().is_empty() {
         y += 15.0;

@@ -246,6 +246,11 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
             "files re-read through the system cache (bypass unavailable on this volume)",
             "archivos releídos a través de la caché del sistema (no se pudo evitar en este volumen)",
         ],
+        "steps" => ["Étapes", "Steps", "Etapas"],
+        "step_copy" => ["Copie de la carte", "Card copy", "Copia de la tarjeta"],
+        "step_sync" => ["Écriture sur les disques", "Writing to drives", "Escritura en los discos"],
+        "step_verify" => ["Relecture de {p}", "Read-back of {p}", "Relectura de {p}"],
+        "step_reread" => ["Seconde lecture de la carte", "Second read of the card", "Segunda lectura de la tarjeta"],
         "msg_extra_more" => ["… et {n} autre(s)", "… and {n} more", "… y {n} más"],
         _ => ["?", "?", "?"],
     };

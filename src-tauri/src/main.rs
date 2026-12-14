@@ -1,7 +1,7 @@
 // Masque la console sous Windows en version release
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use bandua_core::{free_space, reverify, run, scan, Event, Job, ScanInfo};
+use bandua_core::{free_space, reverify, run, scan, space_check, volume, Event, Job, ScanInfo, SpaceGroup};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -52,6 +52,27 @@ async fn scan_source(path: String) -> Result<ScanInfo, String> {
 #[tauri::command]
 fn disk_info(path: String) -> DiskInfo {
     DiskInfo { free: free_space(&PathBuf::from(&path)), path }
+}
+
+/// Place nécessaire et libre, disque par disque (deux destinations sur le même
+/// disque comptent deux fois), avec la même marge qu'au lancement.
+#[tauri::command]
+async fn space_needs(paths: Vec<String>, total_bytes: u64, file_count: usize) -> Vec<SpaceGroup> {
+    let dests: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || space_check(&dests, total_bytes, file_count))
+        .await
+        .unwrap_or_default()
+}
+
+/// Éjecte la carte (le volume qui contient `path`). Refusé pendant un déchargement.
+#[tauri::command]
+async fn eject_volume(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    if state.cancel.lock().unwrap().is_some() {
+        return Err("Une opération est en cours".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || volume::eject(&PathBuf::from(path)))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Lance une tâche longue (déchargement ou re-vérification) dans un thread,
@@ -132,6 +153,8 @@ fn main() {
             pick_mhl,
             scan_source,
             disk_info,
+            space_needs,
+            eject_volume,
             start_offload,
             cancel_offload,
             start_reverify,

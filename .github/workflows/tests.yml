@@ -25,3 +25,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: cargo test -p bandua-core
         run: cargo test -p bandua-core
+      # L'application compile-t-elle ? (vérification seulement, aucun installeur)
+      - name: cargo check -p bandua
+        run: cargo check -p bandua
