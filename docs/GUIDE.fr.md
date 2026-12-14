@@ -79,7 +79,7 @@ Au lancement, Bandua demande une fois à GitHub si une version plus récente exi
 
 <p align="center"><img src="guide/12_update_fr.png" width="520" alt="Une nouvelle version est disponible"></p>
 
-La roue dentée ouvre les **Réglages**. La case **Vérifier les nouvelles versions** (1) est cochée par défaut ; décochez-la pour que l'application ne contacte jamais GitHub. Aucune autre donnée n'est envoyée lors de cette vérification. La case **Jouer un son à la fin**, cochée elle aussi par défaut, règle le son qui signale la fin d'un déchargement ou d'une re-vérification.
+La roue dentée ouvre les **Réglages**. La case **Vérifier les nouvelles versions** (1) est cochée par défaut ; décochez-la pour que l'application ne contacte jamais GitHub. Aucune autre donnée n'est envoyée lors de cette vérification. La case **Jouer un son à la fin** (2), cochée elle aussi par défaut, règle le son qui signale la fin d'un déchargement ou d'une re-vérification.
 
 <p align="center"><img src="guide/13_settings_fr.png" width="620" alt="Les réglages"></p>
 
@@ -173,7 +173,9 @@ Pendant le déchargement, **ne retirez ni la carte ni les disques**.
 1. le cercle passe au vert, avec la mention *vérifié* ; la pastille en haut indique *Vérifié* ;
 2. le bandeau **✓ CARTE VÉRIFIÉE** s'affiche quelques secondes : toutes les copies ont le même hash que la source ;
 3. trois boutons apparaissent : **Ouvrir le rapport PDF**, **Afficher le dossier** et **Nouveau déchargement** ;
-4. une fenêtre verte **Carte vérifiée** résume le déchargement (fichiers, destinations, durée, débit moyen). Le bouton **Éjecter la carte** l'éjecte proprement : dès que la fenêtre affiche *Carte éjectée*, vous pouvez la retirer du lecteur. **Ouvrir le rapport PDF** est aussi proposé. Un son signale la fin ; il se coupe dans les Réglages.
+4. une fenêtre verte **Carte vérifiée** résume le déchargement (fichiers, destinations, durée, débit moyen). Le bouton **Éjecter la carte** (1) l'éjecte proprement : dès que la fenêtre affiche *Carte éjectée*, vous pouvez la retirer du lecteur. **Ouvrir le rapport PDF** (2) est aussi proposé. Un son signale la fin ; il se coupe dans les Réglages.
+
+<p align="center"><img src="guide/14_done_fr.png" width="620" alt="Carte vérifiée : éjecter la carte"></p>
 
 Le message du bas confirme le nombre de fichiers, de destinations et le débit moyen, puis indique que la carte peut être éjectée. Un clic sur une destination ouvre directement le dossier copié sur ce disque.
 

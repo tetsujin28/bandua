@@ -79,7 +79,7 @@ Al iniciar, Bandua pregunta una vez a GitHub si existe una versión más recient
 
 <p align="center"><img src="guide/12_update_es.png" width="520" alt="Hay una nueva versión disponible"></p>
 
-La rueda dentada abre los **Ajustes**. La casilla **Buscar nuevas versiones** (1) está marcada por defecto; desmárcala para que la aplicación no contacte nunca con GitHub. No se envía ningún otro dato durante esta comprobación. La casilla **Reproducir un sonido al final**, también marcada por defecto, controla el sonido que avisa del final de un volcado o de una reverificación.
+La rueda dentada abre los **Ajustes**. La casilla **Buscar nuevas versiones** (1) está marcada por defecto; desmárcala para que la aplicación no contacte nunca con GitHub. No se envía ningún otro dato durante esta comprobación. La casilla **Reproducir un sonido al final** (2), también marcada por defecto, controla el sonido que avisa del final de un volcado o de una reverificación.
 
 <p align="center"><img src="guide/13_settings_es.png" width="620" alt="Los ajustes"></p>
 
@@ -173,7 +173,9 @@ Durante el volcado, **no retires ni la tarjeta ni los discos**.
 1. el círculo pasa a verde, con la palabra *verificado*; la etiqueta de arriba indica *Verificado*;
 2. la franja **✓ TARJETA VERIFICADA** aparece unos segundos: todas las copias tienen el mismo hash que el origen;
 3. aparecen tres botones: **Abrir el informe PDF**, **Mostrar la carpeta** y **Nuevo volcado**;
-4. una ventana verde **Tarjeta verificada** resume el volcado (archivos, destinos, duración, velocidad media). El botón **Expulsar la tarjeta** la expulsa de forma segura: en cuanto la ventana indica *Tarjeta expulsada*, puedes sacarla del lector. También se ofrece **Abrir el informe PDF**. Un sonido avisa del final; puedes desactivarlo en los Ajustes.
+4. una ventana verde **Tarjeta verificada** resume el volcado (archivos, destinos, duración, velocidad media). El botón **Expulsar la tarjeta** (1) la expulsa de forma segura: en cuanto la ventana indica *Tarjeta expulsada*, puedes sacarla del lector. También se ofrece **Abrir el informe PDF** (2). Un sonido avisa del final; puedes desactivarlo en los Ajustes.
+
+<p align="center"><img src="guide/14_done_es.png" width="620" alt="Tarjeta verificada: expulsar la tarjeta"></p>
 
 El mensaje de abajo confirma el número de archivos y destinos y la velocidad media, e indica que la tarjeta se puede expulsar. Un clic en un destino abre directamente la carpeta copiada en ese disco.
 

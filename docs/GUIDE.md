@@ -79,7 +79,7 @@ At startup, Bandua asks GitHub once whether a newer version exists (beta version
 
 <p align="center"><img src="guide/12_update_en.png" width="520" alt="A new version is available"></p>
 
-The gear opens the **Settings**. The **Check for new versions** box (1) is ticked by default; untick it so the app never contacts GitHub. No other data is sent during this check. The **Play a sound at the end** box, also ticked by default, controls the sound that marks the end of an offload or a re-verification.
+The gear opens the **Settings**. The **Check for new versions** box (1) is ticked by default; untick it so the app never contacts GitHub. No other data is sent during this check. The **Play a sound at the end** box (2), also ticked by default, controls the sound that marks the end of an offload or a re-verification.
 
 <p align="center"><img src="guide/13_settings_en.png" width="620" alt="The settings"></p>
 
@@ -173,7 +173,9 @@ During the offload, **do not remove the card or the drives**.
 1. the ring turns green and reads *verified*; the badge at the top reads *Verified*;
 2. the **✓ CARD VERIFIED** banner shows for a few seconds: every copy has the same hash as the source;
 3. three buttons appear: **Open PDF report**, **Show folder** and **New offload**;
-4. a green **Card verified** window sums up the offload (files, destinations, duration, average speed). The **Eject card** button ejects it cleanly: as soon as the window says *Card ejected*, you can remove it from the reader. **Open PDF report** is offered too. A sound marks the end; you can turn it off in the Settings.
+4. a green **Card verified** window sums up the offload (files, destinations, duration, average speed). The **Eject card** button (1) ejects it cleanly: as soon as the window says *Card ejected*, you can remove it from the reader. **Open PDF report** (2) is offered too. A sound marks the end; you can turn it off in the Settings.
+
+<p align="center"><img src="guide/14_done_en.png" width="620" alt="Card verified: eject the card"></p>
 
 The message at the bottom confirms the number of files and destinations and the average speed, then says the card can be ejected. Clicking a destination opens the copied folder on that drive.
 
