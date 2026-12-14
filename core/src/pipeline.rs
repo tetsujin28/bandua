@@ -151,6 +151,9 @@ pub(crate) fn offload_files(
     lg: &str,
     files: &[FileEntry],
     dest_dirs: &[PathBuf],
+    need: &[Vec<bool>],
+    known: &[Vec<Option<String>>],
+    prior: Vec<Option<FileResult>>,
     total_bytes: u64,
     work: u64,
     cancel: &AtomicBool,
@@ -160,7 +163,9 @@ pub(crate) fn offload_files(
     let nd = dest_dirs.len();
     let parts_of = |i: usize| -> Vec<PathBuf> { dest_dirs.iter().map(|d| part_path(&d.join(&files[i].rel))).collect() };
     let finals_of = |i: usize| -> Vec<PathBuf> { dest_dirs.iter().map(|d| d.join(&files[i].rel)).collect() };
-    let checks_per_file = nd as u64 + job.source_reread as u64;
+    // Vérifications attendues pour un fichier : une par destination où il est copié,
+    // plus la seconde lecture de la carte
+    let checks = |i: usize| need[i].iter().filter(|&&x| x).count() as u64 + job.source_reread as u64;
     let mut cancelled = false;
     let mut phases: Vec<PhaseTime> = vec![];
     let t_copy = Instant::now();
@@ -191,6 +196,10 @@ pub(crate) fn offload_files(
             cancelled = true;
             break;
         }
+        // déjà copié et vérifié partout (complément d'un dossier)
+        if !need[i].iter().any(|&x| x) {
+            continue;
+        }
         emit(Event::File { index: i, rel: f.rel.clone(), size: f.size });
         // La source est-elle toujours celle qu'on a analysée ?
         if !source_unchanged(f) {
@@ -206,8 +215,10 @@ pub(crate) fn offload_files(
                 continue;
             }
         };
-        for (tx, p) in wtx.iter().zip(parts_of(i)) {
-            let _ = tx.send(WCmd::Begin(i, p));
+        for (k, (tx, p)) in wtx.iter().zip(parts_of(i)).enumerate() {
+            if need[i][k] {
+                let _ = tx.send(WCmd::Begin(i, p));
+            }
         }
         let mut h = hash::Hasher::new(job.algo);
         let mut rd = rawio::SizedReader::new(f.size);
@@ -221,8 +232,10 @@ pub(crate) fn offload_files(
                 Ok(Some(len)) => {
                     h.update(&b[..len]);
                     let c = Arc::new(Chunk { buf: Some(b), len, pool: pool_tx.clone() });
-                    for tx in &wtx {
-                        let _ = tx.send(WCmd::Data(c.clone()));
+                    for (k, tx) in wtx.iter().enumerate() {
+                        if need[i][k] {
+                            let _ = tx.send(WCmd::Data(c.clone()));
+                        }
                     }
                     drop(c);
                     copied += len as u64;
@@ -249,8 +262,10 @@ pub(crate) fn offload_files(
             }
         };
         let ok = outcome.is_ok();
-        for tx in &wtx {
-            let _ = tx.send(WCmd::End(ok));
+        for (k, tx) in wtx.iter().enumerate() {
+            if need[i][k] {
+                let _ = tx.send(WCmd::End(ok));
+            }
         }
         match outcome {
             Ok(()) => src_hash[i] = Some(h.finish_hex()),
@@ -297,7 +312,8 @@ pub(crate) fn offload_files(
     }
 
     // ------------------------------------------------------------ 3. Vérification en parallèle
-    let mut results: Vec<Option<FileResult>> = vec![None; n];
+    // les fichiers déjà copiés partout ont déjà leur résultat
+    let mut results: Vec<Option<FileResult>> = prior;
     let verified = Arc::new(AtomicU64::new(0));
     let failed_result = |i: usize, e: String| FileResult {
         rel: files[i].rel.clone(),
@@ -307,6 +323,7 @@ pub(crate) fn offload_files(
         ok: false,
         error: Some(e),
         uncached: false,
+        skipped: false,
     };
 
     // Fichiers déjà en échec : aucun fichier partiel laissé derrière
@@ -314,7 +331,7 @@ pub(crate) fn offload_files(
     for &i in &attempted {
         if let Some(e) = fail[i].clone() {
             cleanup(&parts_of(i));
-            verified.fetch_add(files[i].size * checks_per_file, Ordering::Relaxed);
+            verified.fetch_add(files[i].size * checks(i), Ordering::Relaxed);
             let r = failed_result(i, e);
             emit(Event::Log {
                 level: "error".into(),
@@ -370,6 +387,12 @@ pub(crate) fn offload_files(
                         for &t in &targets {
                             if cancel.load(Ordering::Relaxed) {
                                 return;
+                            }
+                            // pas de relecture là où le fichier n'a pas été copié
+                            if let Target::Dest(k) = t {
+                                if !need[i][k] {
+                                    continue;
+                                }
                             }
                             let (path, size) = match t {
                                 Target::Dest(k) => (parts_all[i][k].clone(), jf[i].1),
@@ -430,8 +453,17 @@ pub(crate) fn offload_files(
                     Ok(m) => {
                         let i = m.file;
                         got[i].push(m);
-                        if got[i].len() as u64 == checks_per_file {
-                            let r = finalize(lg, &files[i], &finals_of(i), &parts_of(i), &src_hash[i], std::mem::take(&mut got[i]), nd);
+                        if got[i].len() as u64 == checks(i) {
+                            let r = finalize(
+                                lg,
+                                &files[i],
+                                &finals_of(i),
+                                &parts_of(i),
+                                &src_hash[i],
+                                std::mem::take(&mut got[i]),
+                                &need[i],
+                                &known[i],
+                            );
                             if !r.ok {
                                 emit(Event::Log {
                                     level: "error".into(),
@@ -472,7 +504,7 @@ pub(crate) fn offload_files(
             phase: Phase::Verify,
             file_index: n.saturating_sub(1),
             copied: total_bytes,
-            verified: total_bytes * checks_per_file,
+            verified: work.saturating_sub(total_bytes),
         });
     }
 
@@ -495,10 +527,20 @@ fn finalize(
     parts: &[PathBuf],
     src_hash: &Option<String>,
     msgs: Vec<VMsg>,
-    nd: usize,
+    need: &[bool],
+    known: &[Option<String>],
 ) -> FileResult {
     let source_hash = src_hash.clone().unwrap_or_default();
-    let mut dests: Vec<DestCheck> = (0..nd).map(|_| DestCheck { hash: String::new(), ok: false }).collect();
+    // Destinations où le fichier était déjà : sa copie vérifiée d'origine, à condition
+    // d'avoir le même hash que la carte aujourd'hui
+    let mut dests: Vec<DestCheck> = need
+        .iter()
+        .zip(known)
+        .map(|(&todo, h)| match (todo, h) {
+            (false, Some(h)) => DestCheck { ok: *h == source_hash, hash: h.clone() },
+            _ => DestCheck { hash: String::new(), ok: false },
+        })
+        .collect();
     let mut error: Option<String> = None;
     let mut source_error: Option<String> = None;
     let mut uncached = true;
@@ -534,12 +576,25 @@ fn finalize(
     }
     // Renommage + date d'origine, ou .HASH_ERREUR si quoi que ce soit est douteux
     let trusted = error.is_none() && dests.iter().all(|d| d.ok);
-    for ((p, fin), d) in parts.iter().zip(finals).zip(&dests) {
+    for (((p, fin), d), &todo) in parts.iter().zip(finals).zip(&dests).zip(need) {
+        if !todo {
+            // copie d'origine : on n'y touche pas
+            if error.is_none() && !d.ok {
+                error = Some(tr(lg, "err_hash").into());
+            }
+            continue;
+        }
         if trusted {
             if let Err(e) = fs::rename(p, fin) {
                 error = Some(format!("renommage : {e}"));
-            } else if let Some(mt) = f.mtime {
-                let _ = filetime::set_file_mtime(fin, mt);
+            } else {
+                if let Some(mt) = f.mtime {
+                    let _ = filetime::set_file_mtime(fin, mt);
+                }
+                // une copie ratée lors d'un déchargement précédent est remplacée par celle-ci
+                let mut old = fin.as_os_str().to_owned();
+                old.push(".HASH_ERREUR");
+                let _ = fs::remove_file(PathBuf::from(old));
             }
         } else {
             let mut bad = fin.as_os_str().to_owned();
@@ -558,5 +613,6 @@ fn finalize(
         ok: trusted && error.is_none(),
         error,
         uncached,
+        skipped: false,
     }
 }

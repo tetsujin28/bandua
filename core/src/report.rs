@@ -10,7 +10,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub fn write_all(s: &Summary, dir: &Path, mtimes: &[Option<filetime::FileTime>]) -> Result<Vec<PathBuf>, String> {
-    let base = &s.folder_name;
+    // les rapports portent le nom de leur dossier (celui d'origine en cas de complément)
+    let base = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| s.folder_name.clone());
+    let base = &base;
     let mut out = vec![];
     let w = |name: String, data: Vec<u8>, out: &mut Vec<PathBuf>| -> Result<(), String> {
         let p = dir.join(name);
@@ -24,7 +26,13 @@ pub fn write_all(s: &Summary, dir: &Path, mtimes: &[Option<filetime::FileTime>])
         _ => "rapport",
     };
     w(format!("{base}_{pdf_suffix}.pdf"), pdf_report(s), &mut out)?;
-    w(format!("{base}_log.txt"), log_text(s).into_bytes(), &mut out)?;
+    // Le log garde son historique : le précédent est conservé sous le nouveau
+    let mut log = log_text(s);
+    if let Ok(prev) = fs::read_to_string(dir.join(format!("{base}_log.txt"))) {
+        let _ = writeln!(log, "\n{}\n{}\n{}", "=".repeat(72), tr(&s.job.lang, "prev_log"), "=".repeat(72));
+        log.push_str(&prev);
+    }
+    w(format!("{base}_log.txt"), log.into_bytes(), &mut out)?;
     w(format!("{base}.mhl"), mhl(s, mtimes).into_bytes(), &mut out)?;
     w(
         format!("{base}.json"),
@@ -62,6 +70,12 @@ fn checks_line(s: &Summary) -> String {
         tr(l, "chk_watch"),
     ]
     .join(" · ")
+}
+
+/// « Dossier complété : 12 fichier(s) ajouté(s), 340 déjà présent(s) et non relu(s) »
+fn completion_line(s: &Summary) -> String {
+    let added = s.files.iter().filter(|f| f.ok && !f.skipped).count();
+    fill(tr(&s.job.lang, "completion"), &[("c", added.to_string()), ("s", s.skipped.to_string())])
 }
 
 /// Une ligne par étape : « Copie de la carte : 6 min 10 s (410 MB/s) »
@@ -113,6 +127,9 @@ fn log_text(s: &Summary) -> String {
         let _ = writeln!(t, "{:<18}: {v}", k);
     };
     row(&mut t, tr(l, "status"), status_word(s).into());
+    if s.completing {
+        row(&mut t, tr(l, "completion_short"), completion_line(s));
+    }
     row(&mut t, tr(l, "folder"), s.folder_name.clone());
     row(&mut t, tr(l, "project"), j.project.clone());
     row(&mut t, tr(l, "day"), j.day.clone());
@@ -320,6 +337,11 @@ fn pdf_report(s: &Summary) -> Vec<u8> {
             y += 11.0;
         }
         p.text(m + 95.0, y, 8.5, Font::Regular, if s.uncached { INK } else { BAD }, line);
+    }
+    if s.completing {
+        y += 15.0;
+        p.text(m, y, 7.5, Font::Bold, MUTED, &up("completion_short"));
+        p.text(m + 95.0, y, 8.5, Font::Regular, INK, &fit(&completion_line(s), 420.0, 8.5, Font::Regular));
     }
     let steps = phase_lines(s);
     if !steps.is_empty() {

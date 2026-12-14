@@ -500,7 +500,7 @@ function setClip(k, state, frac = 0, label) {
   if (state === "err" && !label) label = S.clipState[k]?.[2] || "st_error";
   S.clipState[k] = [state, frac, label];
   const el = $("cs" + k); if (!el) return;
-  el.innerHTML = state === "ok" ? `<span class="st ok"><span class="dot"></span>${esc(t("st_verified"))}</span>`
+  el.innerHTML = state === "ok" ? `<span class="st ok"><span class="dot"></span>${esc(t(label || "st_verified"))}</span>`
     : state === "err" ? `<span class="st err"><span class="dot"></span>${esc(t(label))}</span>`
     : state === "run" ? `<span class="st run"><span class="dot"></span>${Math.round(frac * 100)} %</span><span class="mini"><span style="width:${frac * 100}%"></span></span>`
     : `<span class="st wait"><span class="dot"></span>${esc(t("pending"))}</span>`;
@@ -574,7 +574,7 @@ function onEvent(e) {
         completedBytes: 0, filesDone: 0, t0: now(), samples: [] });
       S.fileSizes = [];
       // suivi de la copie et des fichiers vérifiés, clip par clip
-      Object.assign(S, { activeClip: null, lastCopied: 0, fileStartCopied: 0, clipCopy: (S.tableClips || []).map(() => 0), clipFiles: (S.tableClips || []).map(() => 0) });
+      Object.assign(S, { activeClip: null, lastCopied: 0, fileStartCopied: 0, clipCopy: (S.tableClips || []).map(() => 0), clipFiles: (S.tableClips || []).map(() => 0), clipSkip: (S.tableClips || []).map(() => 0) });
       if (S.mode === "reverify") S.n = 0; else $("fname").textContent = e.folder_name;
       $("filesDone").textContent = `0/${e.total_files}`;
       break;
@@ -604,8 +604,11 @@ function onEvent(e) {
       if (k != null && S.mode !== "reverify") {
         // les fichiers sont vérifiés en parallèle, pas forcément dans l'ordre
         S.clipFiles[k]++;
+        if (r.skipped) S.clipSkip[k]++;
+        // clip entièrement copié lors d'un déchargement précédent : « déjà copié »
         if (!r.ok) setClip(k, "err", 0, "st_error");
-        else if (S.clipState[k][0] !== "err" && S.clipFiles[k] >= S.tableClips[k].files.length) setClip(k, "ok");
+        else if (S.clipState[k][0] !== "err" && S.clipFiles[k] >= S.tableClips[k].files.length)
+          setClip(k, "ok", 0, S.clipSkip[k] >= S.tableClips[k].files.length ? "st_already" : "st_verified");
       } else if (k != null) {
         if (!r.ok) setClip(k, "err", 0, S.mode === "reverify" ? (r.dests.length ? "st_mismatch" : "st_missing") : "st_error");
         S.clipDone[k] += r.size;
@@ -714,7 +717,7 @@ function showDone() {
   const check = `<svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="var(--ok)" stroke-width="3"/><path d="M13 22.5l6 6 12-13" fill="none" stroke="var(--ok)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   $("modal").innerHTML = `<div class="modal"><div class="box done">
     <h2>${check}<div>${esc(t("pop_title"))}<div class="by">${esc(sum.folder_name || "")}</div></div></h2>
-    <p style="margin-top:14px">${esc(t("pop_sub", { n: sum.files_ok, d: sum.dest_dirs.length, r: Math.round(sum.avg_mb_s), t: fmtTime(sum.duration_s) }))}</p>
+    <p style="margin-top:14px">${esc(t("pop_sub", { n: sum.files_ok, d: sum.dest_dirs.length, r: Math.round(sum.avg_mb_s), t: fmtTime(sum.duration_s) }) + (sum.skipped ? " " + t("pop_skipped", { s: sum.skipped }) : ""))}</p>
     <p class="ejmsg">${esc(ej ? t("pop_ejected") : "")}</p>
     <div class="acts">
       <button class="sec" id="mclose">${esc(t("close"))}</button>

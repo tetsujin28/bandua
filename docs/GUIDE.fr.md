@@ -79,7 +79,7 @@ Au lancement, Bandua demande une fois à GitHub si une version plus récente exi
 
 <p align="center"><img src="guide/12_update_fr.png" width="520" alt="Une nouvelle version est disponible"></p>
 
-La roue dentée ouvre les **Réglages**. La case **Vérifier les nouvelles versions** (1) est cochée par défaut ; décochez-la pour que l'application ne contacte jamais GitHub. Aucune autre donnée n'est envoyée lors de cette vérification.
+La roue dentée ouvre les **Réglages**. La case **Vérifier les nouvelles versions** (1) est cochée par défaut ; décochez-la pour que l'application ne contacte jamais GitHub. Aucune autre donnée n'est envoyée lors de cette vérification. La case **Jouer un son à la fin**, cochée elle aussi par défaut, règle le son qui signale la fin d'un déchargement ou d'une re-vérification.
 
 <p align="center"><img src="guide/13_settings_fr.png" width="620" alt="Les réglages"></p>
 
@@ -172,7 +172,8 @@ Pendant le déchargement, **ne retirez ni la carte ni les disques**.
 **Tout est bon :**
 1. le cercle passe au vert, avec la mention *vérifié* ; la pastille en haut indique *Vérifié* ;
 2. le bandeau **✓ CARTE VÉRIFIÉE** s'affiche quelques secondes : toutes les copies ont le même hash que la source ;
-3. trois boutons apparaissent : **Ouvrir le rapport PDF**, **Afficher le dossier** et **Nouveau déchargement**.
+3. trois boutons apparaissent : **Ouvrir le rapport PDF**, **Afficher le dossier** et **Nouveau déchargement** ;
+4. une fenêtre verte **Carte vérifiée** résume le déchargement (fichiers, destinations, durée, débit moyen). Le bouton **Éjecter la carte** l'éjecte proprement : dès que la fenêtre affiche *Carte éjectée*, vous pouvez la retirer du lecteur. **Ouvrir le rapport PDF** est aussi proposé. Un son signale la fin ; il se coupe dans les Réglages.
 
 Le message du bas confirme le nombre de fichiers, de destinations et le débit moyen, puis indique que la carte peut être éjectée. Un clic sur une destination ouvre directement le dossier copié sur ce disque.
 
@@ -181,6 +182,17 @@ Le message du bas confirme le nombre de fichiers, de destinations et le débit m
 ### Étape 7 : carte suivante
 
 Cliquez sur **Nouveau déchargement**. Les destinations et les informations du projet (projet, jour, caméra, opérateur) sont conservées. Seuls la carte et les notes sont vidés. Il ne reste qu'à choisir la carte suivante.
+
+### Relancer une carte déjà déchargée
+
+Si vous relancez une carte que Bandua a déjà déchargée, par exemple après une annulation ou pour ajouter un disque de plus, il ne la recopie pas dans un nouveau dossier : il **complète le dossier d'origine**.
+
+- Sur chaque destination, Bandua retrouve le dossier daté de cette carte grâce à son MHL (mêmes fichiers, mêmes tailles, mêmes dates).
+- Seuls les fichiers qui manquent sont copiés et vérifiés. Ceux qui sont déjà là ne sont ni recopiés ni relus : pour les contrôler, utilisez **Re-vérifier un MHL** (section 7). Dans la liste des clips, ils apparaissent comme *déjà copié*.
+- Un disque qui n'a pas encore la carte la reçoit en entier, dans un dossier qui porte le même nom que l'original.
+- Le MHL, le rapport PDF et le JSON sont réécrits pour couvrir toute la carte. Le log, lui, garde l'historique : le log précédent est conservé à la suite du nouveau.
+
+Une autre carte dont les fichiers portent les mêmes noms, mais avec d'autres tailles ou d'autres dates, n'est jamais mélangée à ce dossier : elle part dans un nouveau dossier daté.
 
 ## 5. Ce que Bandua fait pendant la copie
 
@@ -207,6 +219,8 @@ Dans **chaque** dossier daté, sur **chaque** destination, Bandua écrit quatre 
 | `<dossier>_log.txt` | Le journal détaillé, fichier par fichier, avec les hash. Utile en cas de doute ou de litige. |
 | `<dossier>.mhl` | La liste des hash au format MHL 1.1, lisible par Silverstack, ShotPut Pro, Hedge… C'est ce fichier qui permet de re-vérifier le dossier plus tard. |
 | `<dossier>.json` | Les mêmes informations dans un format exploitable par un script ou un autre logiciel. |
+
+Le PDF et le log indiquent aussi la **durée et le débit de chaque étape** : copie de la carte, écriture sur les disques, relecture de chaque disque, seconde lecture de la carte. Si un déchargement vous semble lent, c'est là que vous verrez ce qui le ralentit (la carte, un disque, la seconde lecture).
 
 Dans le rapport, les clips sont regroupés par marque : un dossier `.RDC` RED compte pour un clip, un dossier ARRIRAW pour un clip, un `.braw` pour un clip, etc.
 
@@ -253,7 +267,7 @@ Bandua MHL Companion est disponible pour Windows et macOS sur la [page des Relea
 
 ### Annuler
 
-Cliquez sur **Annuler**, puis sur **Confirmer l'annulation** dans les trois secondes (deux clics, pour éviter une annulation accidentelle). Bandua s'arrête proprement et ne laisse aucun fichier `.bandua-part` derrière lui. Si vous annulez pendant la copie, rien n'a encore été vérifié : aucun fichier n'est gardé. Le bandeau **✕ ANNULÉ** rappelle de ne pas formater la carte.
+Cliquez sur **Annuler**, puis sur **Confirmer l'annulation** dans les trois secondes (deux clics, pour éviter une annulation accidentelle). Bandua s'arrête proprement et ne laisse aucun fichier `.bandua-part` derrière lui. Si vous annulez pendant la copie, rien n'a encore été vérifié : aucun fichier n'est gardé. Si vous annulez pendant la vérification, les fichiers déjà vérifiés sont gardés : en relançant la carte, Bandua complète le même dossier (voir *Relancer une carte déjà déchargée*). Le bandeau **✕ ANNULÉ** rappelle de ne pas formater la carte.
 
 ### En cas d'erreur
 

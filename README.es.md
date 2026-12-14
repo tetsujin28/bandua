@@ -48,6 +48,9 @@ Tu navegador también puede marcar la descarga como inusual o peligrosa: es habi
 - **Comprueba el espacio libre** disco por disco y te avisa antes de empezar: dos destinos en el mismo disco necesitan el doble del tamaño de la tarjeta.
 - **Impide el reposo** durante un volcado o una reverificación, para que un portátil que se deja solo no corte los discos en plena copia (Windows y macOS).
 - **Botón «Nuevo volcado»** para encadenar tarjetas: se conservan los destinos y los datos del proyecto.
+- **Completa una tarjeta ya volcada** (tras una cancelación, o para añadir un disco): solo se copian los archivos que faltan, en la carpeta de origen.
+- **Ventana verde «Tarjeta verificada»** al final, con un botón para **expulsar la tarjeta**, y un sonido que puedes desactivar en los Ajustes.
+- **Indica la duración de cada etapa** (copia de la tarjeta, escritura, relectura de cada disco, segunda lectura de la tarjeta) en el log y el PDF.
 
 ## Uso
 

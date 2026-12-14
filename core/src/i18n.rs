@@ -247,6 +247,23 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
             "archivos releídos a través de la caché del sistema (no se pudo evitar en este volumen)",
         ],
         "steps" => ["Étapes", "Steps", "Etapas"],
+        "msg_complete" => [
+            "Carte déjà déchargée dans {p} : {s} fichier(s) déjà copié(s) et vérifié(s), {c} à copier",
+            "Card already offloaded to {p}: {s} file(s) already copied and verified, {c} to copy",
+            "Tarjeta ya volcada en {p}: {s} archivo(s) ya copiado(s) y verificado(s), {c} por copiar",
+        ],
+        "msg_complete_new" => [
+            "La carte n'est pas encore sur ce disque : copie complète dans {p}",
+            "The card is not on this drive yet: full copy to {p}",
+            "La tarjeta aún no está en este disco: copia completa en {p}",
+        ],
+        "completion" => [
+            "Dossier complété : {c} fichier(s) ajouté(s), {s} déjà présent(s) et non relu(s)",
+            "Folder completed: {c} file(s) added, {s} already there and not read again",
+            "Carpeta completada: {c} archivo(s) añadido(s), {s} ya presente(s) y no releído(s)",
+        ],
+        "completion_short" => ["Complément", "Completion", "Complemento"],
+        "prev_log" => ["Log précédent", "Previous log", "Log anterior"],
         "step_copy" => ["Copie de la carte", "Card copy", "Copia de la tarjeta"],
         "step_sync" => ["Écriture sur les disques", "Writing to drives", "Escritura en los discos"],
         "step_verify" => ["Relecture de {p}", "Read-back of {p}", "Relectura de {p}"],
