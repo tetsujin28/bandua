@@ -9,6 +9,7 @@ Windows et macOS (binaire universel). Linux retiré le 8 novembre 2026 faute de 
 ## Règles de travail
 
 - **Ne jamais lancer de fabrication GitHub Actions sans que Dom le demande explicitement.** Cela inclut « Run workflow » (`workflow_dispatch`) et la publication d'une Release, qui déclenche aussi `build.yml`.
+- Les tests sous Windows et macOS se lancent sur GitHub avec `.github/workflows/tests.yml`, uniquement en posant l'étiquette `tests` sur une pull request, et seulement quand Dom le demande. Ce workflow ne fabrique ni ne publie rien.
 - **Toujours passer par une branche et une pull request**, fusionnée sur GitHub (commits « Verified »). Ne jamais pousser directement sur `main`.
 - **Aucun tiret cadratin (caractère U+2014)** dans les textes écrits pour Dom : interface, rapports, README, notes de version, messages de commit. Utiliser virgules, points ou parenthèses.
 - Échanges avec Dom en français. Commentaires et messages de commit en français, comme le code existant.

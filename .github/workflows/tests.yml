@@ -1,0 +1,27 @@
+name: tests
+
+# Tests du moteur (cargo test -p bandua-core) sous Windows et macOS.
+# Ne fabrique aucun installeur et ne publie rien.
+# Ne se lance jamais tout seul : uniquement quand l'étiquette « tests » est
+# posée sur une pull request (la retirer puis la remettre pour relancer).
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event.label.name == 'tests'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo test -p bandua-core
+        run: cargo test -p bandua-core
