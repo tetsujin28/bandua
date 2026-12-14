@@ -1,7 +1,7 @@
 # Bandua : où j'en suis et ce qui vient
 
 Mes notes de travail sur Bandua : l'état du projet, mes choix et la suite.
-Dernière mise à jour : 1er décembre 2026 (copie à la chaîne et vérification en parallèle, après un premier essai ARRIRAW).
+Dernière mise à jour : 14 décembre 2026 (choix des prochaines améliorations, v0.3.2 en préparation : veille bloquée, espace libre par disque, nouveaux tests).
 
 ## Le projet
 
@@ -13,7 +13,7 @@ C'est l'application sœur d'**Ataecina**, mon outil de récupération et de rép
 
 - Dépôt : https://github.com/tetsujin28/bandua (public)
 - Site : https://tetsujin28.github.io
-- Version publiée : v0.3.1 (pré-version bêta, 1er décembre 2026 ; copie à la chaîne et vérification en parallèle). Précédente : v0.3.0 (22 novembre 2026).
+- Version publiée : v0.3.1 (pré-version bêta, 1er décembre 2026 ; copie à la chaîne et vérification en parallèle). Précédente : v0.3.0 (22 novembre 2026). En préparation : v0.3.2 (fiabilité).
 
 ## Feuille de route, par ordre de priorité
 
@@ -26,6 +26,10 @@ Une appli de déchargement qui n'est pas irréprochable ne sert à rien. C'est l
 - ✅ Tests automatiques des pannes simulées : lecteur instable, fichier modifié avant ou après sa copie, fichier apparu en cours de route
 - ✅ Re-vérification d'un MHL avec le même tableau de bord qu'un déchargement : progression, statut de chaque clip (vérifié, abîmé, manquant), annulation, fichiers absents du MHL signalés, rapport PDF et log écrits dans le dossier
 - ✅ Interface plus claire : cercle « copié » qui suit la barre orange puis « vérification / patientez » et « terminé / vérifié » en vert, un seul mot sous le pourcentage, compteur de fichiers dès l'analyse, version dans « À propos », clic sur une destination pour ouvrir le dossier copié
+- ✅ v0.3.2 (14 décembre 2026, en préparation) :
+  - l'ordinateur ne se met plus en veille pendant un déchargement ou une re-vérification (Windows : `SetThreadExecutionState` ; macOS : `caffeinate`, système et disques). L'écran peut s'éteindre ; fermer le capot d'un portable reste une mise en veille forcée ;
+  - espace libre contrôlé disque par disque : deux destinations sur le même disque demandent deux fois la place de la carte, avec une marge (64 Mo par copie pour les rapports, 128 Kio par fichier pour les blocs du système de fichiers, sensible sur les séquences d'images) ;
+  - nouveaux tests : disque qui lâche en pleine copie, annulation pendant la vérification, espace par disque, et contrôle des textes (moteur et interface) : mêmes clés en français, anglais et espagnol, mêmes {variables}, aucun tiret cadratin.
 - Pistes écartées pour l'instant, à rouvrir si les tests le justifient :
   - macOS : mesurer avec `mincore` ce qui reste en cache et l'invalider avec `msync`, plus une option « vérification stricte » qui démonte et remonte le disque
 
@@ -44,10 +48,13 @@ Avant de faire connaître Bandua, il doit avoir fait ses preuves.
 ### 3. Trier les fonctionnalités
 Mon expérience du plateau me dit qu'une partie de ce que proposent les logiciels du marché ne sert pas. Je dois faire le tri entre ce qui est inutile, ce qui est indispensable et ce qui manque, avant d'aller plus loin. Mes premiers doutes : l'intégration Frame.io ou cloud, le démarrage automatique à l'insertion d'une carte (trop risqué), la santé des disques (SMART) et les notifications sur téléphone.
 
-### 4. Confort de plateau (V0.3)
-- File d'attente de cartes et éjection automatique de la carte vérifiée
-- Presets de nommage par production
-- Pause et reprise
+### 4. Confort de plateau
+Choix du 14 décembre 2026 :
+- Fin de déchargement : un popup vert quand tout s'est bien passé, rouge en cas de problème majeur (plutôt qu'un son)
+- Éjection de la carte vérifiée
+- Détection des fichiers déjà copiés, fichier par fichier (pas seulement la carte présentée), à partir des MHL des dossiers datés trouvés sur les destinations. Elle sert aussi de reprise : après une annulation, on relance la carte et seuls les fichiers manquants sont copiés. Cela remplace une vraie pause, trop risquée dans la copie à la chaîne.
+- À décider : que faire des fichiers déjà copiés (ne copier que les nouveaux, compléter le dossier existant, ou prévenir et laisser choisir), la couleur du popup pour un simple avertissement, et l'ajout au log du temps de chaque phase (copie, synchronisation, relectures) pour exploiter les essais réels.
+- Écartés : les presets par production (« Nouveau déchargement » garde déjà les informations d'une carte à l'autre) et la file d'attente de cartes. La pause est remplacée par la reprise ci-dessus.
 
 ### 5. Identité visuelle
 - Nouvelle icône **ronde, en noir et blanc**, que je génère dans ComfyUI (Flux 3). Pistes : la couronne crénelée, le profil de la gardienne façon pièce antique, l'autel votif vu de face. La seule représentation connue de Bandua, sur la patère de Bandis Araugelensis (Museo Nacional de Arte Romano, Mérida), montre une figure féminine avec une couronne murale, une corne d'abondance et une patère.
@@ -56,7 +63,7 @@ Mon expérience du plateau me dit qu'une partie de ce que proposent les logiciel
 
 ### 6. Rapports pro (V0.4)
 - Mon logo et mes coordonnées sur le PDF
-- ASC MHL v2
+- ASC MHL v2, en plus du MHL 1.1 (retenu le 14 décembre 2026)
 
 ### 7. Sortie publique
 - ✅ Passer le dépôt en public
@@ -65,7 +72,7 @@ Mon expérience du plateau me dit qu'une partie de ce que proposent les logiciel
 
 ### 8. Plus tard, si le besoin se confirme
 - Copies en cascade (vers un SSD rapide d'abord, puis vers les autres disques)
-- Historique des déchargements et détection d'une carte déjà copiée
+- Historique des déchargements (la détection des fichiers déjà copiés est passée au point 4)
 
 ## Le site, tel que je l'imagine
 
@@ -107,6 +114,7 @@ Mon objectif n'est pas de remplacer ShotPut sur un long métrage. Je veux que Ba
 - Release GitHub remplie automatiquement à chaque publication
 - v0.3.0 : numéro de version en haut à droite, avec « vX.Y.Z disponible » quand GitHub a une version plus récente (une requête au lancement, désactivable), et une fenêtre de Réglages. Même fonction dans Lugus Transfer, Bandua MHL Companion et Ataecina. Pas de mise à jour automatique en un clic.
 - v0.3.1 : copie à la chaîne et vérification en parallèle, après un premier essai ARRIRAW (Alexa Mini) bien plus lent que le Clone Tool de Resolve.
+- v0.3.2 (en préparation) : pas de mise en veille pendant le travail, espace libre contrôlé disque par disque avec une marge, nouveaux tests de pannes et de traductions.
 
 ## Mes choix
 

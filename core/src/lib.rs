@@ -2,6 +2,7 @@
 //! hash à la volée, relecture de chaque copie pour vérification,
 //! puis log texte, MHL, JSON et rapport PDF dans chaque destination.
 
+pub mod awake;
 pub mod clips;
 pub mod hash;
 pub mod i18n;
@@ -271,6 +272,33 @@ pub fn free_space(path: &Path) -> Option<u64> {
     fs2::available_space(path).ok()
 }
 
+/// Marge par fichier : sur le disque, un fichier occupe au moins un bloc entier
+/// (128 Kio en exFAT sur les grands disques), ce qui pèse sur les séquences d'images.
+const SLACK_PER_FILE: u64 = 128 * 1024;
+/// Marge fixe par copie : rapports, MHL, dossiers.
+const SLACK_FIXED: u64 = 64 * 1024 * 1024;
+
+/// Place nécessaire sur chaque disque de destination, avec les destinations
+/// qu'il contient. Deux destinations sur le même disque comptent deux fois.
+pub(crate) fn space_needs(dests: &[PathBuf], total_bytes: u64, file_count: usize) -> Vec<(Vec<PathBuf>, u64)> {
+    let per_copy = total_bytes + file_count as u64 * SLACK_PER_FILE + SLACK_FIXED;
+    let mut groups: Vec<(String, Vec<PathBuf>)> = vec![];
+    for d in dests {
+        let key = rawio::device_key(d);
+        match groups.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, v)) => v.push(d.clone()),
+            None => groups.push((key, vec![d.clone()])),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(_, v)| {
+            let need = per_copy * v.len() as u64;
+            (v, need)
+        })
+        .collect()
+}
+
 fn sanitize(s: &str) -> String {
     s.trim()
         .chars()
@@ -327,6 +355,8 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
     if !job.source.is_dir() {
         return Err(fill(tr(lg, "err_src"), &[("p", job.source.display().to_string())]));
     }
+    // Pas de mise en veille tant que le déchargement n'est pas terminé
+    let _awake = awake::KeepAwake::new();
     let (files, info) = scan(&job.source)?;
 
     // Vérifications préalables
@@ -337,16 +367,14 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         if d.starts_with(&job.source) {
             return Err(fill(tr(lg, "err_dest_in_src"), &[("p", d.display().to_string())]));
         }
-        if let Some(free) = free_space(d) {
-            if free < info.total_bytes {
-                return Err(fill(
-                    tr(lg, "err_space"),
-                    &[
-                        ("p", d.display().to_string()),
-                        ("free", hb(lg, free)),
-                        ("need", hb(lg, info.total_bytes)),
-                    ],
-                ));
+    }
+    // Espace libre, disque par disque : deux destinations sur le même disque
+    // demandent deux fois la place de la carte
+    for (ds, need) in space_needs(&job.destinations, info.total_bytes, files.len()) {
+        if let Some(free) = free_space(&ds[0]) {
+            if free < need {
+                let p = ds.iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join(" + ");
+                return Err(fill(tr(lg, "err_space"), &[("p", p), ("free", hb(lg, free)), ("need", hb(lg, need))]));
             }
         }
     }
@@ -601,6 +629,7 @@ pub fn reverify(
     emit: &mut dyn FnMut(Event),
 ) -> Result<ReverifyReport, String> {
     let lg = lang;
+    let _awake = awake::KeepAwake::new();
     let started = Local::now();
     let t0 = Instant::now();
     let txt = fs::read_to_string(mhl).map_err(|e| format!("{} : {e}", mhl.display()))?;
@@ -1075,6 +1104,10 @@ mod tests {
         assert!(s.cancelled && !s.success());
         for dd in &s.dest_dirs {
             assert!(leftovers(dd).is_empty(), "{:?}", leftovers(dd));
+            // rien n'a été vérifié, rien ne porte son nom définitif
+            for f in scan(&src).unwrap().0 {
+                assert!(!dd.join(&f.rel).exists(), "{}", f.rel);
+            }
         }
         let _ = fs::remove_dir_all(&root);
     }
@@ -1095,5 +1128,94 @@ mod tests {
         assert!(!s.success());
         assert_eq!(s.source_changes.len(), 1);
         let _ = fs::remove_dir_all(&root);
+    }
+    /// Un disque lâche en pleine copie (déconnecté ou plein) : les fichiers
+    /// déjà copiés restent bons, tous les suivants sont en échec sur toutes
+    /// les destinations, et aucun fichier partiel ne reste nulle part
+    #[test]
+    fn destination_fails_mid_copy() {
+        let root = tmp("diskfail");
+        let src = card(&root);
+        let d = dests(&root, 2);
+        let d2 = d[1].clone();
+        let rels: Vec<String> = scan(&src).unwrap().0.into_iter().map(|f| f.rel).collect();
+        let mut folder = String::new();
+        let s = run(&job(&src, d), &AtomicBool::new(false), &mut |e| match e {
+            Event::Started { folder_name, .. } => folder = folder_name,
+            // à partir du 2e fichier, le second disque refuse tout
+            Event::File { index: 1, .. } => {
+                for rel in &rels[1..] {
+                    fs::create_dir_all(d2.join(&folder).join(format!("{rel}.bandua-part"))).unwrap();
+                }
+            }
+            _ => {}
+        })
+        .unwrap();
+        assert!(!s.success() && !s.ok && !s.cancelled);
+        assert_eq!((s.total_files, s.files_ok, s.files_failed), (3, 1, 2));
+        assert!(s.files[0].ok);
+        for f in &s.files[1..] {
+            assert!(f.error.as_deref().unwrap_or("").contains("création"), "{:?}", f.error);
+            assert!(!s.dest_dirs[0].join(&f.rel).exists());
+        }
+        assert!(leftovers(&s.dest_dirs[0]).is_empty(), "{:?}", leftovers(&s.dest_dirs[0]));
+        for dd in &s.dest_dirs {
+            assert!(dd.join(&s.files[0].rel).exists());
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Annulation pendant la vérification : aucun fichier partiel ne reste,
+    /// seuls les fichiers déjà entièrement vérifiés portent leur nom définitif
+    #[test]
+    fn cancel_during_verification() {
+        let root = tmp("cancelverify");
+        let src = root.join("A001R1AB");
+        let clip = src.join("A001C001_220101_R1AB");
+        fs::create_dir_all(&clip).unwrap();
+        for i in 0..80u32 {
+            fs::write(clip.join(format!("A001C001_220101_R1AB.{i:07}.ari")), vec![(i % 251) as u8; 300_000]).unwrap();
+        }
+        let cancel = AtomicBool::new(false);
+        let s = run(&job(&src, dests(&root, 2)), &cancel, &mut |e| {
+            // premier fichier vérifié : on annule pendant la vérification des autres
+            if let Event::FileResult { index: 0, .. } = e {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+        assert!(s.cancelled && !s.success());
+        for dd in &s.dest_dirs {
+            assert!(leftovers(dd).is_empty(), "{:?}", leftovers(dd));
+            for f in &s.files {
+                assert_eq!(dd.join(&f.rel).exists(), f.ok, "{}", f.rel);
+            }
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Espace libre : deux destinations sur le même disque comptent deux fois,
+    /// avec une marge pour les rapports et les blocs des petits fichiers
+    #[test]
+    fn space_is_counted_per_disk() {
+        let root = tmp("space");
+        let d = dests(&root, 2);
+        let needs = space_needs(&d, 1_000_000_000, 100);
+        assert_eq!(needs.len(), 1);
+        assert_eq!(needs[0].0, d);
+        let per_copy = 1_000_000_000 + 100 * SLACK_PER_FILE + SLACK_FIXED;
+        assert_eq!(needs[0].1, 2 * per_copy);
+        let one = space_needs(&d[..1], 1_000_000_000, 100);
+        assert_eq!(one[0].1, per_copy);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// La garde anti-veille se crée et se libère sans erreur
+    #[test]
+    fn keep_awake_guard() {
+        let g = awake::KeepAwake::new();
+        #[cfg(any(windows, target_os = "macos"))]
+        assert!(g.active());
+        drop(g);
     }
 }
