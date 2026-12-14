@@ -1,7 +1,7 @@
 # Bandua : où j'en suis et ce qui vient
 
 Mes notes de travail sur Bandua : l'état du projet, mes choix et la suite.
-Dernière mise à jour : 14 décembre 2026 (choix des prochaines améliorations, v0.3.2 publiée : veille bloquée, espace libre par disque, nouveaux tests).
+Dernière mise à jour : 14 décembre 2026 (v0.4.0 : fenêtre de fin, éjection, son réglable, durée de chaque étape, complément du dossier d'origine).
 
 ## Le projet
 
@@ -13,7 +13,7 @@ C'est l'application sœur d'**Ataecina**, mon outil de récupération et de rép
 
 - Dépôt : https://github.com/tetsujin28/bandua (public)
 - Site : https://tetsujin28.github.io
-- Version publiée : v0.3.2 (pré-version bêta, 14 décembre 2026 ; pas de veille pendant le travail, espace libre par disque, nouveaux tests). Précédente : v0.3.1 (1er décembre 2026).
+- Version publiée : v0.4.0 (pré-version bêta, 14 décembre 2026 ; fenêtre de fin et éjection, son réglable, durée de chaque étape, complément du dossier d'origine). Précédente : v0.3.2 (14 décembre 2026).
 
 ## Feuille de route, par ordre de priorité
 
@@ -97,7 +97,7 @@ ShotPut Pro est bien plus mûr : automatisation, presets, pause, contrôles de l
 
 Mon objectif n'est pas de remplacer ShotPut sur un long métrage. Je veux que Bandua devienne l'outil gratuit et sérieux des petites équipes, des courts métrages, des indépendants et des étudiants, qui copient encore trop souvent leurs cartes à la main sans aucune vérification.
 
-## Ce qui existe déjà (v0.3.2)
+## Ce qui existe déjà (v0.4.0)
 
 - Copie vers plusieurs destinations en une lecture, à la chaîne (lecture, hash et écritures en même temps), vérification par relecture, contrôle de l'espace libre
 - Vérification en parallèle une fois la carte copiée : chaque disque et la carte sont relus en même temps, avec une seule synchronisation complète par disque
@@ -117,6 +117,7 @@ Mon objectif n'est pas de remplacer ShotPut sur un long métrage. Je veux que Ba
 - v0.3.0 : numéro de version en haut à droite, avec « vX.Y.Z disponible » quand GitHub a une version plus récente (une requête au lancement, désactivable), et une fenêtre de Réglages. Même fonction dans Lugus Transfer, Bandua MHL Companion et Ataecina. Pas de mise à jour automatique en un clic.
 - v0.3.1 : copie à la chaîne et vérification en parallèle, après un premier essai ARRIRAW (Alexa Mini) bien plus lent que le Clone Tool de Resolve.
 - v0.3.2 : pas de mise en veille pendant le travail, espace libre contrôlé disque par disque avec une marge, nouveaux tests de pannes et de traductions.
+- v0.4.0 : fenêtre verte de fin avec éjection de la carte, son réglable, jauge d'espace disque par disque, durée et débit de chaque étape dans le log et le PDF, complément du dossier d'origine quand on relance une carte déjà déchargée.
 
 ## Mes choix
 

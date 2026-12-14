@@ -21,7 +21,8 @@ SEL={"src":".left > div:nth-child(1)","dests":".left > div:nth-child(2)","ident"
  "ring":".ring","metrics":".metrics","bars":".bars","cur":"#cur","dash":".dash","clips":"#clipsWrap","log":"#log",
  "go":"#go","footMsg":"#footMsg","openPdf":"#openPdf","reveal":"#reveal","banner":"#banner .banner","mclose":"#mclose",
  "warn":".box .warn","activeRow":"tr.active","errRow":"tr:has(.st.err)","dest1":"#dests .dest:first-child","dest2":"#dests .dest:nth-child(2)",
- "addDest":"#addDest","card":"#card","camera":"#camera","notes":"#notes"}
+ "addDest":"#addDest","card":"#card","camera":"#camera","notes":"#notes",
+ "optUpdate":"label.opt:has(#optUpdate)","optSound":"label.opt:has(#optSound)","meject":"#meject","mpdf":"#mpdf"}
 import json
 async def shot(page,name):
     await page.wait_for_timeout(1500); await page.screenshot(path=str(OUT/f"{name}.png"))
@@ -44,7 +45,7 @@ async def fresh(b,lang,accepted=True):
     await page.goto(URL)
     await page.add_style_tag(content=".demo{display:none!important}")
     return page
-async def versions_shots(b, lang, fresh, shot, newer="0.3.2"):
+async def versions_shots(b, lang, fresh, shot, newer="0.4.1"):
     """Badge « nouvelle version » et fenêtre de réglages, recherche de version simulée."""
     page = await fresh(b, lang)
     async def releases(route, *_):
@@ -79,7 +80,9 @@ async def main(lang):
         for _ in range(3000):
             await page.clock.run_for(80)
             if await page.evaluate("document.querySelector('#banner .banner')!==null"): break
-        await page.clock.run_for(300); await page.evaluate("document.getElementById('clipsWrap').scrollTop=0"); await shot(page,f"verified_{lang}")
+        # fenêtre verte de fin, puis l'écran vérifié une fois la fenêtre fermée
+        await page.clock.run_for(300); await page.evaluate("document.getElementById('clipsWrap').scrollTop=0"); await shot(page,f"done_{lang}")
+        await page.click("#mclose"); await page.clock.run_for(200); await shot(page,f"verified_{lang}")
         await page.click("#aboutBtn"); await page.clock.run_for(200); await shot(page,f"about_{lang}"); await page.click("#mclose")
         page=await fresh(b,lang); await page.clock.run_for(300)
         await page.click("#reverifyBtn"); await page.clock.run_for(2500); await shot(page,f"reverify_run_{lang}")
