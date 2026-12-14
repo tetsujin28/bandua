@@ -45,7 +45,8 @@ Your browser may also flag the download as unusual or dangerous: this is common 
 - **Recognises clips** to list them properly in the report (one RED .RDC folder = one clip).
 - **Writes 4 reports** in each dated folder: a PDF report, a text log, an MHL file (readable by Silverstack, ShotPut, Hedge…) and a JSON file.
 - **Re-verifies** an existing folder from its MHL, before you format a card or deliver a drive: progress, a status for each clip (verified, damaged, missing), files added to the folder are flagged, and a PDF report and a log are written next to the MHL.
-- **Checks free space** and warns you before starting.
+- **Checks free space** drive by drive and warns you before starting: two destinations on the same drive need twice the size of the card.
+- **Keeps the computer awake** during an offload or a re-verification, so a laptop left alone does not put the drives to sleep mid-copy (Windows and macOS).
 - **"New offload" button** to chain cards: destinations and project info are kept.
 
 ## How to use it

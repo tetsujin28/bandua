@@ -108,6 +108,8 @@ Para cada destino (1), Bandua muestra:
 - el espacio libre y la parte que ocupará la tarjeta;
 - un indicador verde, que pasa a rojo con **ESPACIO INSUFICIENTE** si la tarjeta no cabe.
 
+Al arrancar, Bandua vuelve a calcularlo disco por disco. Si dos destinos están en el mismo disco, hace falta el doble del tamaño de la tarjeta. Bandua también reserva un pequeño margen para los informes y los bloques del sistema de archivos, que cuentan con las secuencias de imágenes (.ari, DNG). Si falta espacio, el volcado no arranca y un mensaje indica el disco afectado.
+
 La tarjeta se lee **una sola vez** para alimentar todos los destinos. Añadir discos no multiplica el tiempo de lectura de la tarjeta.
 
 Para quitar un destino, haz clic en la cruz de su derecha. Bandua rechaza un destino igual al origen, o una carpeta ya elegida.
@@ -193,6 +195,7 @@ Bandua trabaja en dos tiempos. Primero **la copia**: la tarjeta se lee una sola 
 5. **Vigilancia de la tarjeta.** El tamaño y la fecha de cada archivo se controlan antes y después de su copia, y al final se hace un nuevo inventario completo de la tarjeta. Un archivo que cambia, aparece o desaparece hace fallar el volcado. Así se evita formatear una tarjeta que todavía se estaba escribiendo, o que otro programa ha modificado.
 6. **Copia idéntica.** Se respeta la estructura de carpetas de la tarjeta (RED `.RDM` / `.RDC`, ARRIRAW, MXF, ProRes, BRAW, etc.), y se conservan las fechas de modificación originales.
 7. **Archivos de sistema ignorados.** Los archivos que añaden los ordenadores (`.DS_Store`, `.Spotlight-V100`, `.Trashes`, `.fseventsd`, `System Volume Information`, `$RECYCLE.BIN`, `Thumbs.db`, `desktop.ini`, archivos `._` de macOS) no se copian.
+8. **Sin reposo.** Durante un volcado o una reverificación, el ordenador no entra en reposo por sí solo (Windows y macOS): un portátil que se deja solo no corta los discos en plena copia. La pantalla puede apagarse. En cambio, cerrar la tapa de un portátil sigue poniéndolo en reposo: déjala abierta.
 
 ## 6. Los informes
 
