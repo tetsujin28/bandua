@@ -79,7 +79,7 @@ At startup, Bandua asks GitHub once whether a newer version exists (beta version
 
 <p align="center"><img src="guide/12_update_en.png" width="520" alt="A new version is available"></p>
 
-The gear opens the **Settings**. The **Check for new versions** box (1) is ticked by default; untick it so the app never contacts GitHub. No other data is sent during this check.
+The gear opens the **Settings**. The **Check for new versions** box (1) is ticked by default; untick it so the app never contacts GitHub. No other data is sent during this check. The **Play a sound at the end** box, also ticked by default, controls the sound that marks the end of an offload or a re-verification.
 
 <p align="center"><img src="guide/13_settings_en.png" width="620" alt="The settings"></p>
 
@@ -172,7 +172,8 @@ During the offload, **do not remove the card or the drives**.
 **All good:**
 1. the ring turns green and reads *verified*; the badge at the top reads *Verified*;
 2. the **✓ CARD VERIFIED** banner shows for a few seconds: every copy has the same hash as the source;
-3. three buttons appear: **Open PDF report**, **Show folder** and **New offload**.
+3. three buttons appear: **Open PDF report**, **Show folder** and **New offload**;
+4. a green **Card verified** window sums up the offload (files, destinations, duration, average speed). The **Eject card** button ejects it cleanly: as soon as the window says *Card ejected*, you can remove it from the reader. **Open PDF report** is offered too. A sound marks the end; you can turn it off in the Settings.
 
 The message at the bottom confirms the number of files and destinations and the average speed, then says the card can be ejected. Clicking a destination opens the copied folder on that drive.
 
@@ -181,6 +182,17 @@ The message at the bottom confirms the number of files and destinations and the 
 ### Step 7: next card
 
 Click **New offload**. The destinations and the project info (project, day, camera, operator) are kept. Only the card and the notes are cleared. Just choose the next card.
+
+### Running a card that was already offloaded
+
+If you run a card that Bandua has already offloaded, for example after cancelling or to add one more drive, it does not copy it again into a new folder: it **completes the original folder**.
+
+- On each destination, Bandua finds this card's dated folder from its MHL (same files, same sizes, same dates).
+- Only the missing files are copied and verified. Those already there are neither copied nor read again: to check them, use **Re-verify an MHL** (section 7). In the clip list, they show as *already copied*.
+- A drive that does not have the card yet gets all of it, in a folder with the same name as the original.
+- The MHL, the PDF report and the JSON are rewritten to cover the whole card. The log keeps its history: the previous log is kept after the new one.
+
+Another card whose files have the same names, but other sizes or dates, is never mixed into that folder: it goes into a new dated folder.
 
 ## 5. What Bandua does during the copy
 
@@ -207,6 +219,8 @@ In **each** dated folder, on **each** destination, Bandua writes four files, in 
 | `<folder>_log.txt` | The detailed journal, file by file, with hashes. Useful when in doubt or in a dispute. |
 | `<folder>.mhl` | The list of hashes in MHL 1.1 format, readable by Silverstack, ShotPut Pro, Hedge… This is the file that lets you re-verify the folder later. |
 | `<folder>.json` | The same information in a format a script or another program can use. |
+
+The PDF and the log also show the **duration and speed of each step**: card copy, writing to drives, read-back of each drive, second read of the card. If an offload feels slow, this is where you see what slows it down (the card, a drive, the second read).
 
 In the report, clips are grouped by brand: a RED `.RDC` folder counts as one clip, an ARRIRAW folder as one clip, a `.braw` as one clip, and so on.
 
@@ -253,7 +267,7 @@ Bandua MHL Companion is available for Windows and macOS on the [Releases page](h
 
 ### Cancelling
 
-Click **Cancel**, then **Confirm cancel** within three seconds (two clicks, to avoid cancelling by accident). Bandua stops cleanly and leaves no `.bandua-part` file behind. If you cancel during the copy, nothing has been verified yet: no file is kept. The **✕ CANCELLED** banner reminds you not to format the card.
+Click **Cancel**, then **Confirm cancel** within three seconds (two clicks, to avoid cancelling by accident). Bandua stops cleanly and leaves no `.bandua-part` file behind. If you cancel during the copy, nothing has been verified yet: no file is kept. If you cancel during the verification, the files already verified are kept: when you run the card again, Bandua completes the same folder (see *Running a card that was already offloaded*). The **✕ CANCELLED** banner reminds you not to format the card.
 
 ### When something goes wrong
 

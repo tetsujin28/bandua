@@ -48,6 +48,9 @@ Your browser may also flag the download as unusual or dangerous: this is common 
 - **Checks free space** drive by drive and warns you before starting: two destinations on the same drive need twice the size of the card.
 - **Keeps the computer awake** during an offload or a re-verification, so a laptop left alone does not put the drives to sleep mid-copy (Windows and macOS).
 - **"New offload" button** to chain cards: destinations and project info are kept.
+- **Completes a card already offloaded** (after cancelling, or to add a drive): only the missing files are copied, into the original folder.
+- **Green "Card verified" window** at the end, with a button to **eject the card**, and a sound you can turn off in the Settings.
+- **Shows how long each step took** (card copy, writing, read-back of each drive, second read of the card) in the log and the PDF.
 
 ## How to use it
 

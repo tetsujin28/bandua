@@ -48,6 +48,9 @@ Votre navigateur peut aussi signaler le téléchargement comme inhabituel ou dan
 - **Contrôle l'espace libre** disque par disque et vous prévient avant de commencer : deux destinations sur le même disque demandent deux fois la taille de la carte.
 - **Empêche la mise en veille** pendant un déchargement ou une re-vérification, pour qu'un portable laissé seul ne coupe pas les disques en pleine copie (Windows et macOS).
 - **Bouton « Nouveau déchargement »** pour enchaîner les cartes : destinations et informations du projet sont conservées.
+- **Complète une carte déjà déchargée** (après une annulation, ou pour ajouter un disque) : seuls les fichiers manquants sont copiés, dans le dossier d'origine.
+- **Fenêtre verte « Carte vérifiée »** à la fin, avec un bouton pour **éjecter la carte**, et un son que vous pouvez couper dans les Réglages.
+- **Indique la durée de chaque étape** (copie de la carte, écriture, relecture de chaque disque, seconde lecture de la carte) dans le log et le PDF.
 
 ## Utilisation
 

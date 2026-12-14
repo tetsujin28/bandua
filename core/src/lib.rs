@@ -100,6 +100,10 @@ pub struct FileResult {
     pub error: Option<String>,
     /// Les copies ont été relues sur le disque, sans passer par le cache du système
     pub uncached: bool,
+    /// Déjà copié et vérifié lors d'un déchargement précédent, sur toutes les
+    /// destinations : pas recopié ni relu cette fois
+    #[serde(default)]
+    pub skipped: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -143,6 +147,15 @@ pub struct Summary {
     /// Durée de chaque étape : copie, synchronisation, relecture de chaque disque et de la carte
     #[serde(default)]
     pub phases: Vec<PhaseTime>,
+    /// Complément d'un dossier existant : la carte avait déjà été (en partie) déchargée
+    #[serde(default)]
+    pub completing: bool,
+    /// Fichiers déjà présents et vérifiés sur toutes les destinations, non recopiés
+    #[serde(default)]
+    pub skipped: usize,
+    /// Octets réellement copiés pendant ce déchargement
+    #[serde(default)]
+    pub copied_bytes: u64,
 }
 
 /// Une étape du déchargement et sa durée, pour comprendre ce qui ralentit.
@@ -317,22 +330,85 @@ const SLACK_FIXED: u64 = 64 * 1024 * 1024;
 /// Place nécessaire sur chaque disque de destination, avec les destinations
 /// qu'il contient. Deux destinations sur le même disque comptent deux fois.
 pub fn space_needs(dests: &[PathBuf], total_bytes: u64, file_count: usize) -> Vec<(Vec<PathBuf>, u64)> {
-    let per_copy = total_bytes + file_count as u64 * SLACK_PER_FILE + SLACK_FIXED;
-    let mut groups: Vec<(String, Vec<PathBuf>)> = vec![];
-    for d in dests {
+    space_needs_each(dests, &vec![(total_bytes, file_count); dests.len()])
+}
+
+/// Comme `space_needs`, avec ce qu'il reste à copier sur chaque destination
+/// (octets, nombre de fichiers) : sert au complément d'un dossier existant.
+fn space_needs_each(dests: &[PathBuf], each: &[(u64, usize)]) -> Vec<(Vec<PathBuf>, u64)> {
+    let mut groups: Vec<(String, Vec<PathBuf>, u64)> = vec![];
+    for (d, &(bytes, count)) in dests.iter().zip(each) {
+        let need = if count == 0 { 0 } else { bytes + count as u64 * SLACK_PER_FILE + SLACK_FIXED };
         let key = rawio::device_key(d);
-        match groups.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, v)) => v.push(d.clone()),
-            None => groups.push((key, vec![d.clone()])),
+        match groups.iter_mut().find(|(k, _, _)| *k == key) {
+            Some((_, v, n)) => {
+                v.push(d.clone());
+                *n += need;
+            }
+            None => groups.push((key, vec![d.clone()], need)),
         }
     }
-    groups
-        .into_iter()
-        .map(|(_, v)| {
-            let need = per_copy * v.len() as u64;
-            (v, need)
-        })
-        .collect()
+    groups.into_iter().map(|(_, v, n)| (v, n)).collect()
+}
+
+/// Dossier d'origine d'une carte sur une destination, pour le compléter.
+struct Prior {
+    dir: PathBuf,
+    name: String,
+    /// Fichiers de la carte cités par le MHL de ce dossier
+    matches: usize,
+    /// Fichiers déjà copiés et vérifiés, présents avec la bonne taille : chemin -> hash
+    have: std::collections::HashMap<String, String>,
+}
+
+/// Cherche, parmi les dossiers datés d'une destination, celui où cette carte a
+/// déjà été déchargée : son MHL cite des fichiers de la carte avec le même
+/// chemin, la même taille et la même date, sans aucune contradiction, et avec
+/// le même algorithme. S'il y en a plusieurs, le plus complet, puis le plus récent.
+fn find_prior(dest: &Path, files: &[FileEntry], algo: Algo) -> Option<Prior> {
+    let by_rel: std::collections::HashMap<&str, &FileEntry> = files.iter().map(|f| (f.rel.as_str(), f)).collect();
+    let mut best: Option<Prior> = None;
+    for entry in fs::read_dir(dest).ok()?.flatten() {
+        let dir = entry.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(txt) = fs::read_to_string(dir.join(format!("{name}.mhl"))) else { continue };
+        let Ok(entries) = parse_mhl(&txt) else { continue };
+        let mut matches = 0;
+        let mut conflict = false;
+        let mut have = std::collections::HashMap::new();
+        for e in &entries {
+            let Some(f) = by_rel.get(e.rel.as_str()) else { continue };
+            let same_size = e.size.is_none_or(|s| s == f.size);
+            let same_time = match (e.mtime, f.mtime) {
+                (Some(a), Some(b)) => (a - b.unix_seconds()).abs() <= 2,
+                _ => true,
+            };
+            // même nom mais autre fichier, ou autre algorithme : ce n'est pas ce dossier
+            if !same_size || !same_time || e.algo != algo {
+                conflict = true;
+                break;
+            }
+            matches += 1;
+            let present = fs::metadata(dir.join(&e.rel)).map(|m| m.is_file() && m.len() == f.size).unwrap_or(false);
+            if present {
+                have.insert(e.rel.clone(), e.hash.clone());
+            }
+        }
+        if conflict || matches == 0 {
+            continue;
+        }
+        let better = match &best {
+            None => true,
+            Some(b) => (matches, &name) > (b.matches, &b.name),
+        };
+        if better {
+            best = Some(Prior { dir, name, matches, have });
+        }
+    }
+    best
 }
 
 fn sanitize(s: &str) -> String {
@@ -404,9 +480,34 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
             return Err(fill(tr(lg, "err_dest_in_src"), &[("p", d.display().to_string())]));
         }
     }
+    // Carte déjà (en partie) déchargée ? On complète alors le dossier d'origine :
+    // seuls les fichiers absents sont copiés, sur les seules destinations où ils manquent.
+    let priors: Vec<Option<Prior>> = job.destinations.iter().map(|d| find_prior(d, &files, job.algo)).collect();
+    let completing = priors.iter().any(Option::is_some);
+    let nd = job.destinations.len();
+    // need[i][k] : le fichier i est à copier sur la destination k
+    let need: Vec<Vec<bool>> = files
+        .iter()
+        .map(|f| priors.iter().map(|p| p.as_ref().is_none_or(|p| !p.have.contains_key(&f.rel))).collect())
+        .collect();
+    // hash déjà connu (MHL du dossier d'origine) pour les copies existantes
+    let known: Vec<Vec<Option<String>>> = files
+        .iter()
+        .map(|f| priors.iter().map(|p| p.as_ref().and_then(|p| p.have.get(&f.rel).cloned())).collect())
+        .collect();
+    let each: Vec<(u64, usize)> = (0..nd)
+        .map(|k| {
+            let idx = (0..files.len()).filter(|&i| need[i][k]);
+            (idx.clone().map(|i| files[i].size).sum(), idx.count())
+        })
+        .collect();
+
     // Espace libre, disque par disque : deux destinations sur le même disque
-    // demandent deux fois la place de la carte
-    for (ds, need) in space_needs(&job.destinations, info.total_bytes, files.len()) {
+    // demandent deux fois la place de ce qu'il reste à copier
+    for (ds, need) in space_needs_each(&job.destinations, &each) {
+        if need == 0 {
+            continue;
+        }
         if let Some(free) = free_space(&ds[0]) {
             if free < need {
                 let p = ds.iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join(" + ");
@@ -415,23 +516,80 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         }
     }
 
-    let fname = folder_name(job, started);
-    let dest_dirs: Vec<PathBuf> = job.destinations.iter().map(|d| unique_dir(d, &fname)).collect();
+    // Nom du dossier : celui d'origine si la carte a déjà été déchargée (le plus
+    // complet), pour que la carte porte le même nom de dossier sur tous les disques
+    let fname = priors
+        .iter()
+        .flatten()
+        .max_by(|a, b| (a.matches, &a.name).cmp(&(b.matches, &b.name)))
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| folder_name(job, started));
+    let dest_dirs: Vec<PathBuf> = job
+        .destinations
+        .iter()
+        .zip(&priors)
+        .map(|(d, p)| match p {
+            Some(p) => p.dir.clone(),
+            None => unique_dir(d, &fname),
+        })
+        .collect();
     for d in &dest_dirs {
         fs::create_dir_all(d)
             .map_err(|e| fill(tr(lg, "err_create"), &[("p", d.display().to_string()), ("e", e.to_string())]))?;
     }
 
     let n = dest_dirs.len() as u64;
-    // passes par fichier : 1 lecture de la carte, n relectures, + 1 relecture de la carte en option
-    let passes = 1 + n + job.source_reread as u64;
-    let work = info.total_bytes * passes;
+    // Travail : pour chaque fichier à copier, 1 lecture de la carte, une relecture
+    // par destination concernée, + 1 relecture de la carte en option
+    let to_copy: Vec<usize> = (0..files.len()).filter(|&i| need[i].iter().any(|&x| x)).collect();
+    let copy_bytes: u64 = to_copy.iter().map(|&i| files[i].size).sum();
+    let work: u64 = to_copy
+        .iter()
+        .map(|&i| files[i].size * (1 + need[i].iter().filter(|&&x| x).count() as u64 + job.source_reread as u64))
+        .sum();
     emit(Event::Started {
         total_files: files.len(),
-        total_bytes: info.total_bytes,
+        total_bytes: copy_bytes,
         work_bytes: work,
         folder_name: fname.clone(),
     });
+    // Fichiers déjà copiés et vérifiés partout : ni recopiés ni relus
+    let prior_results: Vec<Option<FileResult>> = (0..files.len())
+        .map(|i| {
+            if need[i].iter().any(|&x| x) {
+                return None;
+            }
+            let hash = known[i].iter().flatten().next().cloned().unwrap_or_default();
+            Some(FileResult {
+                rel: files[i].rel.clone(),
+                size: files[i].size,
+                source_hash: hash,
+                dests: known[i].iter().map(|h| DestCheck { hash: h.clone().unwrap_or_default(), ok: true }).collect(),
+                ok: true,
+                error: None,
+                uncached: true,
+                skipped: true,
+            })
+        })
+        .collect();
+    let skipped = prior_results.iter().flatten().count();
+    if completing {
+        for (k, p) in priors.iter().enumerate() {
+            let msg = match p {
+                Some(p) => fill(
+                    tr(lg, "msg_complete"),
+                    &[("p", p.dir.display().to_string()), ("s", p.have.len().to_string()), ("c", each[k].1.to_string())],
+                ),
+                None => fill(tr(lg, "msg_complete_new"), &[("p", dest_dirs[k].display().to_string())]),
+            };
+            emit(Event::Log { level: "info".into(), message: msg });
+        }
+    }
+    for (i, r) in prior_results.iter().enumerate() {
+        if let Some(r) = r {
+            emit(Event::FileResult { index: i, result: r.clone() });
+        }
+    }
     emit(Event::Log {
         level: "info".into(),
         message: fill(
@@ -447,7 +605,7 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
     });
 
     let (results, cancelled, phases) =
-        pipeline::offload_files(job, lg, &files, &dest_dirs, info.total_bytes, work, cancel, emit);
+        pipeline::offload_files(job, lg, &files, &dest_dirs, &need, &known, prior_results, copy_bytes, work, cancel, emit);
 
     // La carte a-t-elle changé pendant le déchargement ?
     let source_changes = if cancelled { vec![] } else { source_changes(lg, &job.source, &files, &results) };
@@ -494,7 +652,7 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         files_ok,
         files_failed: results.len() - files_ok,
         cancelled,
-        avg_mb_s: info.total_bytes as f64 / 1_000_000.0 / secs,
+        avg_mb_s: copy_bytes as f64 / 1_000_000.0 / secs,
         brand: info.brand_label.clone(),
         clips,
         uncached: results.iter().any(|r| r.ok) && results.iter().filter(|r| r.ok).all(|r| r.uncached),
@@ -503,6 +661,9 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         source_changes,
         ok: false,
         phases,
+        completing,
+        skipped,
+        copied_bytes: copy_bytes,
     };
     summary.ok = summary.success();
     if summary.files_ok > 0 && !summary.uncached {
@@ -633,6 +794,8 @@ pub fn hb(lang: &str, b: u64) -> String {
 struct MhlEntry {
     rel: String,
     size: Option<u64>,
+    /// Date de modification notée dans le MHL (secondes Unix)
+    mtime: Option<i64>,
     algo: Algo,
     hash: String,
 }
@@ -651,7 +814,10 @@ fn parse_mhl(txt: &str) -> Result<Vec<MhlEntry>, String> {
             .find_map(|a| tag(a.mhl_tag()).map(|h| (a, h.trim().to_ascii_lowercase())))
             .ok_or_else(|| format!("aucun hash pour {rel}"))?;
         let size = tag("size").and_then(|v| v.trim().parse::<u64>().ok());
-        out.push(MhlEntry { rel: rel.replace('\\', "/"), size, algo, hash });
+        let mtime = tag("lastmodificationdate")
+            .and_then(|v| chrono::DateTime::parse_from_rfc3339(v.trim()).ok())
+            .map(|d| d.timestamp());
+        out.push(MhlEntry { rel: rel.replace('\\', "/"), size, mtime, algo, hash });
     }
     Ok(out)
 }
@@ -783,6 +949,7 @@ pub fn reverify(
             ok,
             error,
             uncached,
+            skipped: false,
         };
         emit(Event::FileResult { index: i, result: result.clone() });
         results.push(result);
@@ -1264,5 +1431,122 @@ mod tests {
         #[cfg(any(windows, target_os = "macos"))]
         assert!(g.active());
         drop(g);
+    }
+    /// Séquence d'images de test (petits fichiers)
+    fn frames(root: &Path, n: u32) -> PathBuf {
+        let src = root.join("A002R1AB");
+        let clip = src.join("A002C001_220101_R1AB");
+        fs::create_dir_all(&clip).unwrap();
+        for i in 0..n {
+            fs::write(clip.join(format!("A002C001_220101_R1AB.{i:07}.ari")), vec![(i % 251) as u8; 200_000 + i as usize]).unwrap();
+        }
+        src
+    }
+
+    fn all_copied(s: &Summary, src: &Path) {
+        for dd in &s.dest_dirs {
+            assert!(leftovers(dd).is_empty(), "{:?}", leftovers(dd));
+            for f in scan(src).unwrap().0 {
+                assert_eq!(fs::read(dd.join(&f.rel)).unwrap(), fs::read(&f.abs).unwrap(), "{}", f.rel);
+            }
+            let mhl = dd.join(format!("{}.mhl", dd.file_name().unwrap().to_string_lossy()));
+            let (n, errs) = verify_mhl(&mhl, &AtomicBool::new(false)).unwrap();
+            assert_eq!((n, errs.len()), (s.total_files, 0), "{errs:?}");
+        }
+    }
+
+    /// Reprise après une annulation : on relance la carte, Bandua complète le
+    /// même dossier sans recopier ce qui était déjà vérifié
+    #[test]
+    fn resume_completes_same_folder() {
+        let root = tmp("resume");
+        let src = frames(&root, 80);
+        let d = dests(&root, 2);
+        let cancel = AtomicBool::new(false);
+        let s1 = run(&job(&src, d.clone()), &cancel, &mut |e| {
+            if let Event::FileResult { index: 0, .. } = e {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+        assert!(s1.cancelled && s1.files_ok >= 1);
+        let mut copied_again = vec![];
+        let s2 = run(&job(&src, d), &AtomicBool::new(false), &mut |e| {
+            if let Event::File { rel, .. } = e {
+                copied_again.push(rel);
+            }
+        })
+        .unwrap();
+        assert!(s2.success(), "{:?}", s2.files.iter().find(|f| !f.ok));
+        assert!(s2.completing);
+        assert_eq!(s2.dest_dirs, s1.dest_dirs);
+        assert_eq!(s2.skipped, s1.files_ok);
+        assert_eq!(copied_again.len(), 80 - s1.files_ok);
+        all_copied(&s2, &src);
+        // le log garde l'historique
+        let name = s2.dest_dirs[0].file_name().unwrap().to_string_lossy().into_owned();
+        let log = fs::read_to_string(s2.dest_dirs[0].join(format!("{name}_log.txt"))).unwrap();
+        assert!(log.contains(tr("fr", "prev_log")) && log.contains(tr("fr", "completion_short")));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Nouveau disque ajouté après coup : il reçoit la carte dans un dossier du
+    /// même nom, l'ancien disque n'est pas réécrit
+    #[test]
+    fn new_destination_gets_same_folder_name() {
+        let root = tmp("newdest");
+        let src = card(&root);
+        let d = dests(&root, 2);
+        let s1 = run(&job(&src, vec![d[0].clone()]), &AtomicBool::new(false), &mut |_| {}).unwrap();
+        assert!(s1.success());
+        let s2 = run(&job(&src, d.clone()), &AtomicBool::new(false), &mut |_| {}).unwrap();
+        assert!(s2.success(), "{:?}", s2.files.iter().find(|f| !f.ok));
+        assert!(s2.completing);
+        assert_eq!(s2.skipped, 0); // tout manquait sur le second disque
+        assert_eq!(s2.dest_dirs[0], s1.dest_dirs[0]);
+        assert_eq!(s2.dest_dirs[1], d[1].join(s1.dest_dirs[0].file_name().unwrap()));
+        all_copied(&s2, &src);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Carte déjà entièrement copiée : rien n'est relu ni recopié
+    #[test]
+    fn nothing_left_to_copy() {
+        let root = tmp("nothing");
+        let src = card(&root);
+        let d = dests(&root, 2);
+        let s1 = run(&job(&src, d.clone()), &AtomicBool::new(false), &mut |_| {}).unwrap();
+        let mut files = 0;
+        let s2 = run(&job(&src, d), &AtomicBool::new(false), &mut |e| {
+            if let Event::File { .. } = e {
+                files += 1;
+            }
+        })
+        .unwrap();
+        assert!(s2.success() && s2.completing);
+        assert_eq!((files, s2.skipped, s2.copied_bytes), (0, 3, 0));
+        assert_eq!(s2.dest_dirs, s1.dest_dirs);
+        all_copied(&s2, &src);
+        // la date de modification est bien relue dans le MHL
+        let mhl = fs::read_to_string(s2.reports.iter().find(|p| p.extension().is_some_and(|e| e == "mhl")).unwrap()).unwrap();
+        assert!(parse_mhl(&mhl).unwrap().iter().all(|e| e.mtime.is_some()));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Une autre carte qui porte les mêmes noms de fichiers (taille ou date
+    /// différentes) n'est jamais mélangée au dossier existant
+    #[test]
+    fn other_card_same_names_gets_new_folder() {
+        let root = tmp("othercard");
+        let src = card(&root);
+        let d = dests(&root, 1);
+        let s1 = run(&job(&src, d.clone()), &AtomicBool::new(false), &mut |_| {}).unwrap();
+        fs::write(src.join("A001_C001_1106AB.RDM/A001_C001_1106AB.RTN"), b"autre carte").unwrap();
+        let s2 = run(&job(&src, d), &AtomicBool::new(false), &mut |_| {}).unwrap();
+        assert!(s2.success() && !s2.completing && s2.skipped == 0);
+        assert_ne!(s2.dest_dirs[0], s1.dest_dirs[0]);
+        // le premier dossier est intact
+        assert_eq!(fs::read(s1.dest_dirs[0].join("A001_C001_1106AB.RDM/A001_C001_1106AB.RTN")).unwrap(), b"meta");
+        let _ = fs::remove_dir_all(&root);
     }
 }

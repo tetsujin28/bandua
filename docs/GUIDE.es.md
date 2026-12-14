@@ -79,7 +79,7 @@ Al iniciar, Bandua pregunta una vez a GitHub si existe una versión más recient
 
 <p align="center"><img src="guide/12_update_es.png" width="520" alt="Hay una nueva versión disponible"></p>
 
-La rueda dentada abre los **Ajustes**. La casilla **Buscar nuevas versiones** (1) está marcada por defecto; desmárcala para que la aplicación no contacte nunca con GitHub. No se envía ningún otro dato durante esta comprobación.
+La rueda dentada abre los **Ajustes**. La casilla **Buscar nuevas versiones** (1) está marcada por defecto; desmárcala para que la aplicación no contacte nunca con GitHub. No se envía ningún otro dato durante esta comprobación. La casilla **Reproducir un sonido al final**, también marcada por defecto, controla el sonido que avisa del final de un volcado o de una reverificación.
 
 <p align="center"><img src="guide/13_settings_es.png" width="620" alt="Los ajustes"></p>
 
@@ -172,7 +172,8 @@ Durante el volcado, **no retires ni la tarjeta ni los discos**.
 **Todo está bien:**
 1. el círculo pasa a verde, con la palabra *verificado*; la etiqueta de arriba indica *Verificado*;
 2. la franja **✓ TARJETA VERIFICADA** aparece unos segundos: todas las copias tienen el mismo hash que el origen;
-3. aparecen tres botones: **Abrir el informe PDF**, **Mostrar la carpeta** y **Nuevo volcado**.
+3. aparecen tres botones: **Abrir el informe PDF**, **Mostrar la carpeta** y **Nuevo volcado**;
+4. una ventana verde **Tarjeta verificada** resume el volcado (archivos, destinos, duración, velocidad media). El botón **Expulsar la tarjeta** la expulsa de forma segura: en cuanto la ventana indica *Tarjeta expulsada*, puedes sacarla del lector. También se ofrece **Abrir el informe PDF**. Un sonido avisa del final; puedes desactivarlo en los Ajustes.
 
 El mensaje de abajo confirma el número de archivos y destinos y la velocidad media, e indica que la tarjeta se puede expulsar. Un clic en un destino abre directamente la carpeta copiada en ese disco.
 
@@ -181,6 +182,17 @@ El mensaje de abajo confirma el número de archivos y destinos y la velocidad me
 ### Paso 7: tarjeta siguiente
 
 Haz clic en **Nuevo volcado**. Los destinos y los datos del proyecto (proyecto, día, cámara, operador) se conservan. Solo se vacían la tarjeta y las notas. Solo queda elegir la tarjeta siguiente.
+
+### Volver a lanzar una tarjeta ya volcada
+
+Si vuelves a lanzar una tarjeta que Bandua ya ha volcado, por ejemplo tras una cancelación o para añadir un disco más, no la copia de nuevo en otra carpeta: **completa la carpeta de origen**.
+
+- En cada destino, Bandua encuentra la carpeta con fecha de esta tarjeta gracias a su MHL (mismos archivos, mismos tamaños, mismas fechas).
+- Solo se copian y verifican los archivos que faltan. Los que ya están no se copian ni se releen: para controlarlos, usa **Reverificar un MHL** (sección 7). En la lista de clips aparecen como *ya copiado*.
+- Un disco que aún no tiene la tarjeta la recibe entera, en una carpeta con el mismo nombre que la original.
+- El MHL, el informe PDF y el JSON se reescriben para cubrir toda la tarjeta. El log conserva el historial: el log anterior se guarda a continuación del nuevo.
+
+Otra tarjeta cuyos archivos tienen los mismos nombres, pero otros tamaños u otras fechas, nunca se mezcla con esa carpeta: va a una nueva carpeta con fecha.
 
 ## 5. Lo que hace Bandua durante la copia
 
@@ -207,6 +219,8 @@ En **cada** carpeta con fecha, en **cada** destino, Bandua escribe cuatro archiv
 | `<carpeta>_log.txt` | El registro detallado, archivo por archivo, con los hash. Útil en caso de duda o de litigio. |
 | `<carpeta>.mhl` | La lista de hash en formato MHL 1.1, legible por Silverstack, ShotPut Pro, Hedge… Es el archivo que permite reverificar la carpeta más adelante. |
 | `<carpeta>.json` | La misma información en un formato que puede usar un script u otro programa. |
+
+El PDF y el log indican también la **duración y la velocidad de cada etapa**: copia de la tarjeta, escritura en los discos, relectura de cada disco, segunda lectura de la tarjeta. Si un volcado te parece lento, ahí verás qué lo frena (la tarjeta, un disco, la segunda lectura).
 
 En el informe, los clips se agrupan por marca: una carpeta `.RDC` de RED cuenta como un clip, una carpeta ARRIRAW como un clip, un `.braw` como un clip, etc.
 
@@ -253,7 +267,7 @@ Bandua MHL Companion está disponible para Windows y macOS en la [página de Rel
 
 ### Cancelar
 
-Haz clic en **Cancelar** y luego en **Confirmar la cancelación** antes de tres segundos (dos clics, para evitar una cancelación accidental). Bandua se detiene limpiamente y no deja ningún archivo `.bandua-part`. Si cancelas durante la copia, todavía no se ha verificado nada: no se conserva ningún archivo. La franja **✕ CANCELADO** recuerda que no hay que formatear la tarjeta.
+Haz clic en **Cancelar** y luego en **Confirmar la cancelación** antes de tres segundos (dos clics, para evitar una cancelación accidental). Bandua se detiene limpiamente y no deja ningún archivo `.bandua-part`. Si cancelas durante la copia, todavía no se ha verificado nada: no se conserva ningún archivo. Si cancelas durante la verificación, los archivos ya verificados se conservan: al volver a lanzar la tarjeta, Bandua completa la misma carpeta (ver *Volver a lanzar una tarjeta ya volcada*). La franja **✕ CANCELADO** recuerda que no hay que formatear la tarjeta.
 
 ### En caso de error
 

@@ -57,6 +57,7 @@ const I18N = {
     pop_title: "Carte vérifiée", pop_sub: "{n} fichiers copiés et vérifiés sur {d} destination(s), en {t}, {r} Mo/s en moyenne.",
     pop_eject: "Éjecter la carte", pop_ejecting: "Éjection…", pop_ejected_btn: "Carte éjectée", pop_ejected: "Carte éjectée : vous pouvez la retirer du lecteur.",
     eject_fail: "Impossible d'éjecter la carte : {e}", same_disk: " · même disque que la destination {n}, place comptée pour chacune",
+    st_already: "déjà copié", pop_skipped: "Dossier complété : {s} fichier(s) étaient déjà copiés et vérifiés.",
     units: ["o", "Ko", "Mo", "Go", "To"], dec: ",",
   },
   en: {
@@ -114,6 +115,7 @@ const I18N = {
     pop_title: "Card verified", pop_sub: "{n} files copied and verified on {d} destination(s), in {t}, {r} MB/s on average.",
     pop_eject: "Eject card", pop_ejecting: "Ejecting…", pop_ejected_btn: "Card ejected", pop_ejected: "Card ejected: you can remove it from the reader.",
     eject_fail: "Could not eject the card: {e}", same_disk: " · same drive as destination {n}, space counted for each",
+    st_already: "already copied", pop_skipped: "Folder completed: {s} file(s) were already copied and verified.",
     units: ["B", "KB", "MB", "GB", "TB"], dec: ".",
   },
   es: {
@@ -121,7 +123,7 @@ const I18N = {
     verification: "Verificación", algo_xxh64: "xxHash64 (estándar MHL)", algo_xxh3: "XXH3-64 (más rápido)",
     reverify_btn: "Reverificar un MHL", reverify_title: "Reverificar una carpeta ya copiada a partir de su MHL",
     about: "Acerca de",
-    settings: "Ajustes", updates_title: "Versiones", update_check: "Buscar nuevas versiones", update_check_sub: "Una vez al iniciar, la aplicación pregunta a GitHub si existe una versión más reciente. No se envía ningún otro dato. Desmarque esta casilla para que no contacte nunca con GitHub.", update_badge: "v{v} disponible", update_title: "Hay una nueva versión disponible: abrir la página de descarga", version_title: "Versión de la aplicación",
+    settings: "Ajustes", updates_title: "Versiones", update_check: "Buscar nuevas versiones", update_check_sub: "Una vez al iniciar, la aplicación pregunta a GitHub si existe una versión más reciente. No se envía ningún otro dato. Desmarca esta casilla para que no contacte nunca con GitHub.", update_badge: "v{v} disponible", update_title: "Hay una nueva versión disponible: abrir la página de descarga", version_title: "Versión de la aplicación",
     source: "Origen", source_sub: "tarjeta o lector", pick_card: "Elegir la tarjeta", pick_card_sub: "Haz clic para seleccionar la carpeta de origen",
     analysing: "Analizando la tarjeta…", read_fail: "Lectura imposible", clips_word: "clips", files_word: "archivos",
     destinations: "Destinos", none: "ninguno", single_read: "{n} · una sola pasada de copia para todos", add_dest: "+ Añadir un destino",
@@ -167,10 +169,11 @@ const I18N = {
     disclaimer_text: "Bandua es una herramienta de ayuda para copiar y verificar medios. No sustituye tus propios controles ni tus procedimientos de copia de seguridad. El software se proporciona \"tal cual\", sin ninguna garantía. El autor no se hace responsable de ninguna pérdida, corrupción o eliminación de datos, material grabado o soportes, ni de ningún daño directo o indirecto (costes de producción, nuevos rodajes, pérdida de ingresos…) derivado del uso, mal uso o mal funcionamiento del software.",
     disclaimer_rule: "No formatees ni reutilices nunca una tarjeta sin haber comprobado que cada copia está completa y es legible.",
     welcome: "Bienvenido a Bandua", accept: "Lo he entendido y acepto", close: "Cerrar",
-    sound_title: "Sonido", sound_opt: "Reproducir un sonido al final", sound_sub: "Un \"ding\" indica el final de un volcado o de una reverificación, útil cuando no está delante de la pantalla.",
+    sound_title: "Sonido", sound_opt: "Reproducir un sonido al final", sound_sub: "Un \"ding\" indica el final de un volcado o de una reverificación, útil cuando no estás delante de la pantalla.",
     pop_title: "Tarjeta verificada", pop_sub: "{n} archivos copiados y verificados en {d} destino(s), en {t}, {r} MB/s de media.",
-    pop_eject: "Expulsar la tarjeta", pop_ejecting: "Expulsando…", pop_ejected_btn: "Tarjeta expulsada", pop_ejected: "Tarjeta expulsada: puede sacarla del lector.",
+    pop_eject: "Expulsar la tarjeta", pop_ejecting: "Expulsando…", pop_ejected_btn: "Tarjeta expulsada", pop_ejected: "Tarjeta expulsada: puedes sacarla del lector.",
     eject_fail: "No se pudo expulsar la tarjeta: {e}", same_disk: " · mismo disco que el destino {n}, espacio contado para cada uno",
+    st_already: "ya copiado", pop_skipped: "Carpeta completada: {s} archivo(s) ya estaban copiados y verificados.",
     units: ["B", "KB", "MB", "GB", "TB"], dec: ",",
   },
 };
