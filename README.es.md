@@ -45,7 +45,8 @@ Tu navegador también puede marcar la descarga como inusual o peligrosa: es habi
 - **Reconoce los clips** para listarlos correctamente en el informe (una carpeta .RDC de RED = un clip).
 - **Escribe 4 informes** en cada carpeta con fecha: un informe PDF, un log de texto, un archivo MHL (legible por Silverstack, ShotPut, Hedge…) y un archivo JSON.
 - **Reverifica** una carpeta existente a partir de su MHL, antes de formatear una tarjeta o entregar un disco: progreso, estado de cada clip (verificado, dañado, falta), archivos añadidos a la carpeta señalados, informe PDF y log escritos junto al MHL.
-- **Comprueba el espacio libre** y te avisa antes de empezar.
+- **Comprueba el espacio libre** disco por disco y te avisa antes de empezar: dos destinos en el mismo disco necesitan el doble del tamaño de la tarjeta.
+- **Impide el reposo** durante un volcado o una reverificación, para que un portátil que se deja solo no corte los discos en plena copia (Windows y macOS).
 - **Botón «Nuevo volcado»** para encadenar tarjetas: se conservan los destinos y los datos del proyecto.
 
 ## Uso

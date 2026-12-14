@@ -45,7 +45,8 @@ Votre navigateur peut aussi signaler le téléchargement comme inhabituel ou dan
 - **Reconnaît les clips** pour les lister proprement dans le rapport (un dossier .RDC RED = un clip).
 - **Écrit 4 rapports** dans chaque dossier daté : un rapport PDF, un log texte, un fichier MHL (lisible par Silverstack, ShotPut, Hedge…) et un fichier JSON.
 - **Re-vérifie** un dossier existant à partir de son MHL, avant de formater une carte ou de livrer un disque : progression, statut de chaque clip (vérifié, abîmé, manquant), fichiers ajoutés au dossier signalés, rapport PDF et log écrits à côté du MHL.
-- **Contrôle l'espace libre** et vous prévient avant de commencer.
+- **Contrôle l'espace libre** disque par disque et vous prévient avant de commencer : deux destinations sur le même disque demandent deux fois la taille de la carte.
+- **Empêche la mise en veille** pendant un déchargement ou une re-vérification, pour qu'un portable laissé seul ne coupe pas les disques en pleine copie (Windows et macOS).
 - **Bouton « Nouveau déchargement »** pour enchaîner les cartes : destinations et informations du projet sont conservées.
 
 ## Utilisation

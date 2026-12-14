@@ -108,6 +108,8 @@ Pour chaque destination (1), Bandua affiche :
 - l'espace libre et la part que la carte va occuper ;
 - une jauge verte, qui passe au rouge avec la mention **ESPACE INSUFFISANT** si la carte ne rentre pas.
 
+Au lancement, Bandua refait le calcul disque par disque. Si deux destinations sont sur le même disque, il faut deux fois la taille de la carte. Bandua garde aussi une petite marge pour les rapports et pour les blocs du système de fichiers, qui comptent avec les séquences d'images (.ari, DNG). S'il manque de la place, le déchargement ne démarre pas et un message indique le disque concerné.
+
 La carte n'est lue qu'**une seule fois** pour alimenter toutes les destinations. Le nombre de disques ne multiplie donc pas le temps de lecture de la carte.
 
 Pour retirer une destination, cliquez sur la croix à sa droite. Bandua refuse une destination identique à la source, ou un dossier déjà choisi.
@@ -193,6 +195,7 @@ Bandua travaille en deux temps. D'abord **la copie** : la carte est lue une seul
 5. **Surveillance de la carte.** La taille et la date de chaque fichier sont contrôlées avant et après la copie, puis un nouvel inventaire complet de la carte est fait à la fin. Un fichier qui change, apparaît ou disparaît fait échouer le déchargement. Cela évite de formater une carte encore en cours d'écriture, ou modifiée par un autre logiciel.
 6. **Copie à l'identique.** L'arborescence de la carte est respectée (structures RED `.RDM` / `.RDC`, ARRIRAW, MXF, ProRes, BRAW, etc.), et les dates de modification d'origine sont conservées.
 7. **Fichiers système ignorés.** Les fichiers ajoutés par les ordinateurs (`.DS_Store`, `.Spotlight-V100`, `.Trashes`, `.fseventsd`, `System Volume Information`, `$RECYCLE.BIN`, `Thumbs.db`, `desktop.ini`, fichiers `._` de macOS) ne sont pas copiés.
+8. **Pas de mise en veille.** Pendant un déchargement ou une re-vérification, l'ordinateur ne se met pas en veille de lui-même (Windows et macOS) : un portable laissé seul ne coupe pas les disques en pleine copie. L'écran peut s'éteindre. En revanche, fermer le capot d'un portable le met toujours en veille : laissez-le ouvert.
 
 ## 6. Les rapports
 

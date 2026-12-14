@@ -108,6 +108,8 @@ For each destination (1), Bandua shows:
 - the free space and the share the card will take;
 - a green gauge, which turns red with **NOT ENOUGH SPACE** if the card does not fit.
 
+When you start, Bandua checks again drive by drive. If two destinations are on the same drive, it needs twice the size of the card. Bandua also keeps a small margin for the reports and for file system blocks, which matter with image sequences (.ari, DNG). If space is short, the offload does not start and a message names the drive.
+
 The card is read **only once** to feed every destination, so adding drives does not multiply the card read time.
 
 To remove a destination, click the cross on its right. Bandua refuses a destination that is the source itself, or a folder already chosen.
@@ -193,6 +195,7 @@ Bandua works in two stages. First **the copy**: the card is read only once, and 
 5. **Card watched.** The size and date of every file are checked before and after its copy, then the whole card is listed again at the end. A file that changes, appears or disappears fails the offload. This stops you formatting a card that was still being written to, or changed by another program.
 6. **Exact copy.** The card's folder structure is kept as is (RED `.RDM` / `.RDC`, ARRIRAW, MXF, ProRes, BRAW and so on), and the original modification dates are preserved.
 7. **System files skipped.** Files added by computers (`.DS_Store`, `.Spotlight-V100`, `.Trashes`, `.fseventsd`, `System Volume Information`, `$RECYCLE.BIN`, `Thumbs.db`, `desktop.ini`, macOS `._` files) are not copied.
+8. **No sleep.** During an offload or a re-verification, the computer does not go to sleep on its own (Windows and macOS): a laptop left alone does not cut off the drives mid-copy. The screen can turn off. Closing a laptop's lid still puts it to sleep, though: keep it open.
 
 ## 6. Reports
 
