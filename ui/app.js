@@ -69,6 +69,8 @@ function tauriBackend() {
     pickMhl: () => invoke("pick_mhl"),
     scan: (path) => invoke("scan_source", { path }),
     disk: (path) => invoke("disk_info", { path }),
+    space: (paths, totalBytes, fileCount) => invoke("space_needs", { paths, totalBytes, fileCount }),
+    eject: (path) => invoke("eject_volume", { path }),
     start: (job) => invoke("start_offload", { job }),
     cancel: () => invoke("cancel_offload"),
     reverify: (path) => invoke("start_reverify", { path, lang: LANG }),
@@ -108,6 +110,9 @@ function demoBackend() {
     pickMhl: async () => "/Volumes/RAID_PROD/2026-11-05_1802_BLADE_RUNNER_J02_A_A002/2026-11-05_1802_BLADE_RUNNER_J02_A_A002.mhl",
     scan: async (path) => { const c = redCard(path); return { source: path, total_files: c.files.length, ...c }; },
     disk: async (path) => ({ path, free: freeMap[path] ?? 900_000_000_000 }),
+    // même marge que le moteur : 64 Mo par copie et 128 Kio par fichier ; en démo, chaque destination est un disque
+    space: async (paths, totalBytes, fileCount) => paths.map((p) => ({ paths: [p], need: totalBytes + fileCount * 131072 + 67108864, free: freeMap[p] ?? 900_000_000_000 })),
+    eject: () => new Promise((ok) => setTimeout(ok, 700)),
     // Démo : re-vérification d'un dossier RED, avec un fichier abîmé pour montrer l'alerte
     reverify: async () => {
       const info = redCard("/Volumes/RAID_PROD/A002"), files = info.files, total = info.total_bytes;
@@ -296,14 +301,19 @@ function openReleases() {
 
 function showSettings() {
   S.modalFn = showSettings;
-  const on = store.get("updateCheck", true);
+  const on = store.get("updateCheck", true), snd = store.get("sound", true);
   $("modal").innerHTML = `<div class="modal"><div class="box">
     <h2>${esc(t("settings"))}</h2>
+    <h4>${esc(t("sound_title"))}</h4>
+    <label class="opt"><input type="checkbox" id="optSound"${snd ? " checked" : ""}><span>${esc(t("sound_opt"))}</span></label>
+    <p>${esc(t("sound_sub"))}</p>
     <h4>${esc(t("updates_title"))}</h4>
     <label class="opt"><input type="checkbox" id="optUpdate"${on ? " checked" : ""}><span>${esc(t("update_check"))}</span></label>
     <p>${esc(t("update_check_sub"))}</p>
     <div class="acts"><span></span><button class="sec" id="mclose">${esc(t("close"))}</button></div></div></div>`;
   $("optUpdate").onchange = () => { store.set("updateCheck", $("optUpdate").checked); checkUpdate(); };
+  // à l'activation, on fait entendre le son
+  $("optSound").onchange = () => { store.set("sound", $("optSound").checked); if ($("optSound").checked) ding(true); };
   $("mclose").onclick = () => { $("modal").innerHTML = ""; S.modalFn = null; };
 }
 
@@ -372,6 +382,7 @@ async function chooseSource() {
   const m = S.info.clips[0]?.name.match(/^([A-Z])(\d{3})/);
   if (m) { $("card").value = m[1] + m[2]; if (!$("camera").value) $("camera").value = m[1]; }
   renderSource(); buildClipTable(); renderDests(); updateName(); refresh();
+  updateSpace();
 }
 
 async function addDest() {
@@ -386,16 +397,41 @@ async function addDest() {
   renderDests();
   try { d.free = (await api.disk(p)).free; } catch {}
   renderDests(); refresh();
+  updateSpace();
 }
 
+// Place nécessaire, disque par disque, avec le même calcul qu'au lancement :
+// deux destinations sur le même disque demandent deux fois la place de la carte.
+async function updateSpace() {
+  S.dests.forEach((d) => { d.need = null; d.shared = []; });
+  if (!S.info || !S.dests.length) { renderDests(); return refresh(); }
+  const paths = S.dests.map((d) => d.path), key = paths.join("\n") + "|" + S.info.total_bytes;
+  S.spaceKey = key;
+  let groups = [];
+  try { groups = await api.space(paths, S.info.total_bytes, S.info.total_files); } catch { return; }
+  if (S.spaceKey !== key) return; // les destinations ont changé entre-temps
+  for (const g of groups) {
+    const idx = g.paths.map((p) => paths.indexOf(p)).filter((k) => k >= 0);
+    for (const k of idx) {
+      const d = S.dests[k];
+      d.need = g.need; if (g.free != null) d.free = g.free;
+      d.shared = idx.filter((j) => j !== k).map((j) => j + 1);
+    }
+  }
+  renderDests(); refresh();
+}
+
+const destNeed = (d) => d.need ?? S.info?.total_bytes ?? 0;
+
 function renderDests() {
-  const need = S.info?.total_bytes ?? 0;
   $("destCount").textContent = S.dests.length ? t("single_read", { n: S.dests.length }) : t("none");
   $("dests").innerHTML = S.dests.map((d, k) => {
+    const need = destNeed(d);
     const low = d.free != null && need > d.free;
     const pct = d.free ? Math.min(100, (need / d.free) * 100) : 0;
+    const shared = d.shared?.length ? t("same_disk", { n: d.shared.join(", ") }) : "";
     const txt = d.free == null ? t("free_unknown")
-      : t("free", { free: fmtBytes(d.free) }) + (need ? t("occupies", { p: num(pct.toFixed(pct < 1 ? 2 : 0)) }) : "") + (low ? t("low_space") : "");
+      : t("free", { free: fmtBytes(d.free) }) + (need ? t("occupies", { p: num(pct.toFixed(pct < 1 ? 2 : 0)) }) : "") + shared + (low ? t("low_space") : "");
     const done = S.summary?.dest_dirs?.[k];
     return `<div class="dest${done ? " open" : ""}" data-k="${k}"${done ? ` title="${esc(t("open_dest"))}"` : ""}><div class="n">${k + 1}</div><div>
         <div class="path">${esc(d.path)}</div>
@@ -403,7 +439,7 @@ function renderDests() {
         <div class="freetxt">${esc(txt)}</div>
       </div><button class="x" data-k="${k}" title="${esc(t("remove"))}">×</button></div>`;
   }).join("");
-  $("dests").querySelectorAll(".x").forEach((b) => (b.onclick = (ev) => { ev.stopPropagation(); if (!S.running) { S.dests.splice(+b.dataset.k, 1); renderDests(); refresh(); } }));
+  $("dests").querySelectorAll(".x").forEach((b) => (b.onclick = (ev) => { ev.stopPropagation(); if (!S.running) { S.dests.splice(+b.dataset.k, 1); renderDests(); refresh(); updateSpace(); } }));
   // Après un déchargement, un clic sur une destination ouvre le dossier copié
   $("dests").querySelectorAll(".dest.open").forEach((el) => (el.onclick = () => api.open(S.summary.dest_dirs[+el.dataset.k])));
 }
@@ -423,7 +459,7 @@ function lastOk() {
 
 function refresh() {
   const need = S.info?.total_bytes ?? 0;
-  const lack = S.dests.some((d) => d.free != null && need > d.free);
+  const lack = S.dests.some((d) => d.free != null && destNeed(d) > d.free);
   const ready = S.info && S.dests.length && !lack;
   $("go").disabled = !S.running && !ready && !lastOk();
   if (!S.cancelArmed) $("go").textContent = S.running ? t("cancel") : S.summary ? t(lastOk() ? "new_offload" : "retry") : t("start");
@@ -487,6 +523,7 @@ function resetDashboard() {
 // Remet l'écran à zéro pour la carte suivante (destinations et identification conservées)
 function resetView() {
   S.summary = null; S.info = null; S.source = null; S.srcState = "empty"; S.tableClips = null; S.rvReport = null;
+  S.dests.forEach((d) => (d.need = null)); S.ejected = false;
   $("banner").innerHTML = "";
   ["openPdf", "reveal"].forEach((b) => $(b).classList.add("hide"));
   $("card").value = ""; $("notes").value = "";
@@ -665,7 +702,43 @@ function finish(sum) {
   $("banner").innerHTML = `<div class="banner ${ok ? "ok" : "err"}">${esc(t(ok ? "banner_ok" : sum.cancelled ? "banner_cancel" : "banner_err"))}
     <span>${esc(t(ok ? "banner_ok_sub" : "banner_err_sub"))}</span></div>`;
   setTimeout(() => ($("banner").innerHTML = ""), 9000);
-  try { new Audio("data:audio/wav;base64," + chime(ok)).play().catch(() => {}); } catch {}
+  if (store.get("sound", true)) ding(ok);
+  if (ok) { S.ejected = false; showDone(); }
+}
+
+// Fenêtre verte à la fin d'un déchargement réussi : résumé, éjection de la carte, rapport
+function showDone() {
+  const sum = S.summary; if (!sum) return;
+  S.modalFn = showDone;
+  const ej = S.ejected === true, busy = S.ejected === "busy";
+  const check = `<svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="var(--ok)" stroke-width="3"/><path d="M13 22.5l6 6 12-13" fill="none" stroke="var(--ok)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  $("modal").innerHTML = `<div class="modal"><div class="box done">
+    <h2>${check}<div>${esc(t("pop_title"))}<div class="by">${esc(sum.folder_name || "")}</div></div></h2>
+    <p style="margin-top:14px">${esc(t("pop_sub", { n: sum.files_ok, d: sum.dest_dirs.length, r: Math.round(sum.avg_mb_s), t: fmtTime(sum.duration_s) }))}</p>
+    <p class="ejmsg">${esc(ej ? t("pop_ejected") : "")}</p>
+    <div class="acts">
+      <button class="sec" id="mclose">${esc(t("close"))}</button>
+      <span style="display:flex;gap:10px">
+        <button class="sec" id="mpdf"${sum.reports?.some((x) => x.endsWith(".pdf")) ? "" : " disabled"}>${esc(t("open_pdf"))}</button>
+        <button class="go ok" id="meject"${ej || busy ? " disabled" : ""}>${esc(t(ej ? "pop_ejected_btn" : busy ? "pop_ejecting" : "pop_eject"))}</button>
+      </span>
+    </div></div></div>`;
+  $("mclose").onclick = () => { $("modal").innerHTML = ""; S.modalFn = null; };
+  $("mpdf").onclick = () => { const r = sum.reports?.find((x) => x.endsWith(".pdf")); r && api.open(r); };
+  $("meject").onclick = ejectCard;
+}
+
+async function ejectCard() {
+  const src = S.summary?.job?.source || S.source;
+  if (!src || S.ejected) return;
+  S.ejected = "busy"; S.modalFn && S.modalFn();
+  try {
+    await api.eject(src);
+    S.ejected = true; log("ok", t("pop_ejected"));
+  } catch (e) {
+    S.ejected = false; log("error", t("eject_fail", { e: String(e) }));
+  }
+  if (S.modalFn === showDone) showDone();
 }
 
 async function reverify() {
@@ -704,7 +777,7 @@ function finishReverify(r) {
   $("banner").innerHTML = `<div class="banner ${ok ? "ok" : "err"}">${esc(t(ok ? "rv_banner_ok" : r.cancelled ? "banner_cancel" : "banner_err"))}
     <span>${esc(ok ? t("rv_banner_ok_sub") : r.cancelled ? "" : t("rv_banner_err_sub", { m: r.missing, d: r.mismatched }))}</span></div>`;
   setTimeout(() => ($("banner").innerHTML = ""), 9000);
-  try { new Audio("data:audio/wav;base64," + chime(ok)).play().catch(() => {}); } catch {}
+  if (store.get("sound", true)) ding(ok);
 }
 
 // ------------------------------------------------------------------ Divers
@@ -718,6 +791,8 @@ function log(level, msg) {
   $("log").insertAdjacentHTML("beforeend", `<div class="${esc(level)}"><span class="t">${tm}</span>${esc(msg)}</div>`);
   $("log").scrollTop = 1e9;
 }
+function ding(ok) { try { new Audio("data:audio/wav;base64," + chime(ok)).play().catch(() => {}); } catch {} }
+
 // petit signal sonore généré (deux notes montantes = OK, descendantes = erreur)
 function chime(ok) {
   const sr = 22050, notes = ok ? [880, 1320] : [440, 330], dur = 0.16, n = Math.floor(sr * dur * notes.length);

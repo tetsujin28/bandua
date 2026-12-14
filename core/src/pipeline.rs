@@ -155,13 +155,15 @@ pub(crate) fn offload_files(
     work: u64,
     cancel: &AtomicBool,
     emit: &mut dyn FnMut(Event),
-) -> (Vec<FileResult>, bool) {
+) -> (Vec<FileResult>, bool, Vec<PhaseTime>) {
     let n = files.len();
     let nd = dest_dirs.len();
     let parts_of = |i: usize| -> Vec<PathBuf> { dest_dirs.iter().map(|d| part_path(&d.join(&files[i].rel))).collect() };
     let finals_of = |i: usize| -> Vec<PathBuf> { dest_dirs.iter().map(|d| d.join(&files[i].rel)).collect() };
     let checks_per_file = nd as u64 + job.source_reread as u64;
     let mut cancelled = false;
+    let mut phases: Vec<PhaseTime> = vec![];
+    let t_copy = Instant::now();
 
     // ------------------------------------------------------------ 1. Copie
     let (pool_tx, pool_rx) = channel::<rawio::AlignedBuf>();
@@ -264,6 +266,12 @@ pub(crate) fn offload_files(
     }
     drop(wtx);
     let last_ok: Vec<Option<PathBuf>> = writers.into_iter().map(|w| w.join().unwrap_or(None)).collect();
+    phases.push(PhaseTime {
+        step: "copy".into(),
+        target: String::new(),
+        secs: t_copy.elapsed().as_secs_f64(),
+        bytes: (0..n).filter(|&i| src_hash[i].is_some()).map(|i| files[i].size).sum(),
+    });
     for w in wdone_rx.iter() {
         if let Err(e) = w.result {
             if !e.is_empty() && fail[w.file].is_none() {
@@ -274,6 +282,7 @@ pub(crate) fn offload_files(
 
     // ------------------------------------------------------------ 2. Synchronisation, une fois par disque
     if !cancelled {
+        let t_sync = Instant::now();
         for (k, d) in dest_dirs.iter().enumerate() {
             if let Err(e) = rawio::flush_volume(d, last_ok[k].as_deref()) {
                 let msg = format!("synchronisation disque : {e}");
@@ -284,6 +293,7 @@ pub(crate) fn offload_files(
                 }
             }
         }
+        phases.push(PhaseTime { step: "sync".into(), target: String::new(), secs: t_sync.elapsed().as_secs_f64(), bytes: 0 });
     }
 
     // ------------------------------------------------------------ 3. Vérification en parallèle
@@ -335,14 +345,26 @@ pub(crate) fn offload_files(
         let jobs_files: Arc<Vec<(PathBuf, u64)>> = Arc::new(files.iter().map(|f| (f.abs.clone(), f.size)).collect());
         let parts_all: Arc<Vec<Vec<PathBuf>>> = Arc::new((0..n).map(parts_of).collect());
         let algo = job.algo;
+        let timings: Arc<std::sync::Mutex<Vec<(usize, PhaseTime)>>> = Arc::default();
         thread::scope(|scope| {
             for (_, targets) in groups {
+                let timings = timings.clone();
+                // Étiquette de l'étape : la carte, ou la ou les destinations de ce disque
+                let card = targets.contains(&Target::Card);
+                let order = targets.iter().map(|t| match t { Target::Dest(k) => *k, Target::Card => usize::MAX }).min().unwrap_or(0);
+                let label = targets
+                    .iter()
+                    .filter_map(|t| match t { Target::Dest(k) => Some(job.destinations[*k].display().to_string()), Target::Card => None })
+                    .collect::<Vec<_>>()
+                    .join(" + ");
                 let vtx = vtx.clone();
                 let todo = todo.clone();
                 let jf = jobs_files.clone();
                 let parts_all = parts_all.clone();
                 let verified = verified.clone();
                 scope.spawn(move || {
+                    let t0 = Instant::now();
+                    let mut read = 0u64;
                     let mut buf = rawio::AlignedBuf::new(BUF);
                     for &i in todo.iter() {
                         for &t in &targets {
@@ -378,9 +400,13 @@ pub(crate) fn offload_files(
                             if let Err(rawio::ReadError::Abort(_)) = result {
                                 return;
                             }
+                            read += size;
                             let _ = vtx.send(VMsg { file: i, target: t, result, uncached: unc });
                         }
                     }
+                    let step = if card { "reread" } else { "verify" };
+                    let pt = PhaseTime { step: step.into(), target: label, secs: t0.elapsed().as_secs_f64(), bytes: read };
+                    timings.lock().unwrap().push((order, pt));
                 });
             }
             drop(vtx);
@@ -427,6 +453,10 @@ pub(crate) fn offload_files(
         if cancel.load(Ordering::Relaxed) {
             cancelled = true;
         }
+        // Destinations dans l'ordre, la carte en dernier
+        let mut tm = std::mem::take(&mut *timings.lock().unwrap());
+        tm.sort_by_key(|(o, _)| *o);
+        phases.extend(tm.into_iter().map(|(_, p)| p));
     }
 
     // Fichiers commencés mais pas finalisés (annulation) : rien ne reste
@@ -454,7 +484,7 @@ pub(crate) fn offload_files(
         .enumerate()
         .map(|(i, r)| r.unwrap_or_else(|| failed_result(i, "annulé".into())))
         .collect();
-    (out, cancelled)
+    (out, cancelled, phases)
 }
 
 /// Toutes les vérifications d'un fichier sont arrivées : verdict et renommage.

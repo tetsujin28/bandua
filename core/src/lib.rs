@@ -10,6 +10,7 @@ pub mod pdf;
 mod pipeline;
 pub mod rawio;
 mod report;
+pub mod volume;
 
 pub use clips::{Brand, Clip};
 pub use hash::Algo;
@@ -139,6 +140,21 @@ pub struct Summary {
     pub source_changes: Vec<String>,
     /// Résultat global, repris tel quel par l'interface
     pub ok: bool,
+    /// Durée de chaque étape : copie, synchronisation, relecture de chaque disque et de la carte
+    #[serde(default)]
+    pub phases: Vec<PhaseTime>,
+}
+
+/// Une étape du déchargement et sa durée, pour comprendre ce qui ralentit.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PhaseTime {
+    /// copy, sync, verify (relecture d'une destination) ou reread (seconde lecture de la carte)
+    pub step: String,
+    /// Destination(s) relue(s), vide pour les autres étapes
+    pub target: String,
+    pub secs: f64,
+    /// Octets lus ou copiés pendant l'étape (0 pour la synchronisation)
+    pub bytes: u64,
 }
 
 impl Summary {
@@ -272,6 +288,26 @@ pub fn free_space(path: &Path) -> Option<u64> {
     fs2::available_space(path).ok()
 }
 
+/// Place nécessaire et place libre d'un disque de destination, pour l'interface.
+#[derive(Debug, Clone, Serialize)]
+pub struct SpaceGroup {
+    /// Destinations situées sur ce disque
+    pub paths: Vec<PathBuf>,
+    pub need: u64,
+    pub free: Option<u64>,
+}
+
+/// Même calcul qu'au lancement d'un déchargement, pour la jauge d'espace de l'interface.
+pub fn space_check(dests: &[PathBuf], total_bytes: u64, file_count: usize) -> Vec<SpaceGroup> {
+    space_needs(dests, total_bytes, file_count)
+        .into_iter()
+        .map(|(paths, need)| {
+            let free = paths.first().and_then(|p| free_space(p));
+            SpaceGroup { paths, need, free }
+        })
+        .collect()
+}
+
 /// Marge par fichier : sur le disque, un fichier occupe au moins un bloc entier
 /// (128 Kio en exFAT sur les grands disques), ce qui pèse sur les séquences d'images.
 const SLACK_PER_FILE: u64 = 128 * 1024;
@@ -280,7 +316,7 @@ const SLACK_FIXED: u64 = 64 * 1024 * 1024;
 
 /// Place nécessaire sur chaque disque de destination, avec les destinations
 /// qu'il contient. Deux destinations sur le même disque comptent deux fois.
-pub(crate) fn space_needs(dests: &[PathBuf], total_bytes: u64, file_count: usize) -> Vec<(Vec<PathBuf>, u64)> {
+pub fn space_needs(dests: &[PathBuf], total_bytes: u64, file_count: usize) -> Vec<(Vec<PathBuf>, u64)> {
     let per_copy = total_bytes + file_count as u64 * SLACK_PER_FILE + SLACK_FIXED;
     let mut groups: Vec<(String, Vec<PathBuf>)> = vec![];
     for d in dests {
@@ -410,7 +446,7 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         ),
     });
 
-    let (results, cancelled) =
+    let (results, cancelled, phases) =
         pipeline::offload_files(job, lg, &files, &dest_dirs, info.total_bytes, work, cancel, emit);
 
     // La carte a-t-elle changé pendant le déchargement ?
@@ -466,6 +502,7 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         reports: vec![],
         source_changes,
         ok: false,
+        phases,
     };
     summary.ok = summary.success();
     if summary.files_ok > 0 && !summary.uncached {
@@ -917,6 +954,16 @@ mod tests {
         let mhl = s.reports.iter().find(|p| p.extension().is_some_and(|e| e == "mhl")).unwrap();
         let (n, errs) = verify_mhl(mhl, &AtomicBool::new(false)).unwrap();
         assert_eq!((n, errs.len()), (3, 0));
+        // durée de chaque étape : copie, synchronisation, relecture des disques, seconde lecture de la carte
+        let steps: Vec<&str> = s.phases.iter().map(|p| p.step.as_str()).collect();
+        assert_eq!(steps.first(), Some(&"copy"));
+        assert_eq!(steps.get(1), Some(&"sync"));
+        assert_eq!(steps.last(), Some(&"reread"));
+        assert!(steps.contains(&"verify"));
+        assert_eq!(s.phases[0].bytes, s.total_bytes);
+        let log = s.reports.iter().find(|p| p.extension().is_some_and(|e| e == "txt")).unwrap();
+        let log = fs::read_to_string(log).unwrap();
+        assert!(log.contains(tr("fr", "step_copy")) && log.contains(tr("fr", "step_reread")), "{log}");
         let _ = fs::remove_dir_all(&root);
     }
 
