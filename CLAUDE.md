@@ -60,7 +60,7 @@ cd src-tauri && cargo tauri dev       # lancer l'app
 
 ## Publier une version
 
-Changer le numéro dans `core/Cargo.toml`, `src-tauri/Cargo.toml` et `src-tauri/tauri.conf.json` (l'interface lit la version de Tauri au démarrage, la valeur par défaut de `ui/app.js` peut suivre). Mettre à jour `docs/ROADMAP.md`. Dom crée ensuite la Release `vX.Y.Z` lui-même. Ne pas supprimer la Release v0.1.0.
+Changer le numéro dans `core/Cargo.toml`, `src-tauri/Cargo.toml` et `src-tauri/tauri.conf.json` (l'interface lit la version de Tauri au démarrage, la valeur par défaut de `ui/app.js` peut suivre). Mettre à jour `docs/ROADMAP.md` et la version écrite en tête des trois modes d'emploi (`docs/GUIDE*.md`, ligne 6). Dom crée ensuite la Release `vX.Y.Z` lui-même. Ne pas supprimer la Release v0.1.0.
 
 ## Apps sœurs
 
