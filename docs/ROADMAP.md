@@ -55,7 +55,7 @@ Choix du 14 décembre 2026 :
 - ✅ Jauge d'espace de l'écran Destinations : même calcul qu'au lancement, disque par disque, avec la marge ; deux destinations sur le même disque sont signalées.
 - ✅ Temps de chaque étape dans le log et le PDF : copie de la carte, écriture sur les disques, relecture de chaque disque, seconde lecture de la carte, avec le débit.
 - Détection des fichiers déjà copiés, fichier par fichier (pas seulement la carte présentée), à partir des MHL des dossiers datés trouvés sur les destinations. Elle sert aussi de reprise : après une annulation, on relance la carte et seuls les fichiers manquants sont copiés. Cela remplace une vraie pause, trop risquée dans la copie à la chaîne.
-- ✅ Fichiers déjà copiés (décidé le 14 décembre) : on complète le dossier d'origine. Bandua retrouve sur chaque destination le dossier daté dont le MHL contient les fichiers de la carte (même chemin, taille et date), ne copie que ce qui manque, réécrit MHL, PDF et JSON pour toute la carte, et ajoute une ligne à l'historique du log. Un disque qui n'a pas encore la carte reçoit un dossier du même nom. Les fichiers déjà présents ne sont pas relus (« Re-vérifier un MHL » le fait) ; une autre carte aux mêmes noms de fichiers mais d'autres tailles ou dates part dans un nouveau dossier ; une copie ratée `.HASH_ERREUR` d'un essai précédent est supprimée quand le fichier est enfin copié et vérifié. Une annulation pendant la copie ne laisse aucun fichier vérifié, donc rien à compléter : la relance crée un nouveau dossier.
+- ✅ Fichiers déjà copiés (décidé le 14 décembre) : on complète le dossier d'origine. Bandua retrouve sur chaque destination le dossier daté dont le MHL contient les fichiers de la carte (même chemin, taille et date), ne copie que ce qui manque, réécrit MHL, PDF et JSON pour toute la carte, et ajoute une ligne à l'historique du log. Un disque qui n'a pas encore la carte reçoit un dossier du même nom. Depuis la v0.4.1, les fichiers déjà présents sont relus et comparés à leur MHL avant la copie ; une autre carte aux mêmes noms de fichiers mais d'autres tailles ou dates part dans un nouveau dossier ; une copie ratée `.HASH_ERREUR` d'un essai précédent est supprimée quand le fichier est enfin copié et vérifié. Une annulation pendant la copie ne laisse aucun fichier vérifié, donc rien à compléter : la relance crée un nouveau dossier.
 - Écartés : les presets par production (« Nouveau déchargement » garde déjà les informations d'une carte à l'autre) et la file d'attente de cartes. La pause est remplacée par la reprise ci-dessus.
 
 ### 5. Identité visuelle
@@ -118,6 +118,13 @@ Mon objectif n'est pas de remplacer ShotPut sur un long métrage. Je veux que Ba
 - v0.3.1 : copie à la chaîne et vérification en parallèle, après un premier essai ARRIRAW (Alexa Mini) bien plus lent que le Clone Tool de Resolve.
 - v0.3.2 : pas de mise en veille pendant le travail, espace libre contrôlé disque par disque avec une marge, nouveaux tests de pannes et de traductions.
 - v0.4.0 : fenêtre verte de fin avec éjection de la carte, son réglable, jauge d'espace disque par disque, durée et débit de chaque étape dans le log et le PDF, complément du dossier d'origine quand on relance une carte déjà déchargée.
+- v0.4.1 (prête, pas encore publiée) : corrections de fiabilité.
+  - Deux cartes qui partagent un petit fichier (une LUT, par exemple) ne sont plus mélangées dans le même dossier : tous les fichiers du MHL doivent être sur la carte, dont au moins un clip.
+  - Complément : les copies déjà présentes sont relues avant toute chose. Une copie abîmée est mise de côté puis recopiée.
+  - Un rapport ou un MHL non écrit n'est plus un succès. Les rapports sont écrits dans un fichier temporaire puis renommés, le MHL en premier.
+  - Une source vide est une erreur.
+  - Les restes d'un déchargement interrompu net sont signalés, jamais touchés.
+  - À faire ensuite : verdict disque par disque (une copie saine ne doit pas être écartée parce qu'un autre disque lâche) et reprise après une coupure.
 
 ## Mes choix
 

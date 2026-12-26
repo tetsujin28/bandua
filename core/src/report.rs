@@ -7,39 +7,63 @@ use crate::{hb, ReverifyReport, Summary, APP_AUTHOR, APP_NAME, APP_VERSION};
 use chrono::{DateTime, Local, TimeZone};
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-pub fn write_all(s: &Summary, dir: &Path, mtimes: &[Option<filetime::FileTime>]) -> Result<Vec<PathBuf>, String> {
+/// Écrit un rapport d'un bloc : fichier temporaire synchronisé, puis renommage.
+/// Une coupure ou un disque plein ne détruit donc jamais le rapport précédent.
+fn write_atomic(p: &Path, data: &[u8]) -> std::io::Result<()> {
+    let mut tmp = p.as_os_str().to_owned();
+    tmp.push(".bandua-tmp");
+    let tmp = PathBuf::from(tmp);
+    let r = fs::File::create(&tmp).and_then(|mut f| {
+        f.write_all(data)?;
+        f.sync_all()
+    });
+    let r = r.and_then(|()| fs::rename(&tmp, p));
+    if r.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    r
+}
+
+/// Écrit les quatre rapports, le MHL en premier. L'échec de l'un n'empêche pas les
+/// autres. Renvoie les fichiers écrits et les erreurs.
+/// `kept` : hash des copies d'origine toujours bonnes sur ce disque (complément).
+pub fn write_all(
+    s: &Summary,
+    dir: &Path,
+    mtimes: &[Option<filetime::FileTime>],
+    kept: &[Option<String>],
+    rels: &[(String, u64)],
+) -> (Vec<PathBuf>, Vec<String>) {
     // les rapports portent le nom de leur dossier (celui d'origine en cas de complément)
     let base = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| s.folder_name.clone());
     let base = &base;
-    let mut out = vec![];
-    let w = |name: String, data: Vec<u8>, out: &mut Vec<PathBuf>| -> Result<(), String> {
+    let (mut out, mut errs) = (vec![], vec![]);
+    let mut w = |name: String, data: Vec<u8>| {
         let p = dir.join(name);
-        fs::write(&p, data).map_err(|e| format!("{} : {e}", p.display()))?;
-        out.push(p);
-        Ok(())
+        match write_atomic(&p, &data) {
+            Ok(()) => out.push(p),
+            Err(e) => errs.push(format!("{} : {e}", p.display())),
+        }
     };
     let pdf_suffix = match s.job.lang.as_str() {
         "en" => "report",
         "es" => "informe",
         _ => "rapport",
     };
-    w(format!("{base}_{pdf_suffix}.pdf"), pdf_report(s), &mut out)?;
+    w(format!("{base}.mhl"), mhl(s, mtimes, kept, rels).into_bytes());
     // Le log garde son historique : le précédent est conservé sous le nouveau
     let mut log = log_text(s);
     if let Ok(prev) = fs::read_to_string(dir.join(format!("{base}_log.txt"))) {
         let _ = writeln!(log, "\n{}\n{}\n{}", "=".repeat(72), tr(&s.job.lang, "prev_log"), "=".repeat(72));
         log.push_str(&prev);
     }
-    w(format!("{base}_log.txt"), log.into_bytes(), &mut out)?;
-    w(format!("{base}.mhl"), mhl(s, mtimes).into_bytes(), &mut out)?;
-    w(
-        format!("{base}.json"),
-        serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?,
-        &mut out,
-    )?;
-    Ok(out)
+    w(format!("{base}_log.txt"), log.into_bytes());
+    w(format!("{base}_{pdf_suffix}.pdf"), pdf_report(s));
+    w(format!("{base}.json"), serde_json::to_vec_pretty(s).unwrap_or_default());
+    (out, errs)
 }
 
 fn user_host() -> (String, String) {
@@ -72,7 +96,7 @@ fn checks_line(s: &Summary) -> String {
     .join(" · ")
 }
 
-/// « Dossier complété : 12 fichier(s) ajouté(s), 340 déjà présent(s) et non relu(s) »
+/// « Dossier complété : 12 fichier(s) ajouté(s), 340 déjà présent(s), relu(s) et intact(s) »
 fn completion_line(s: &Summary) -> String {
     let added = s.files.iter().filter(|f| f.ok && !f.skipped).count();
     fill(tr(&s.job.lang, "completion"), &[("c", added.to_string()), ("s", s.skipped.to_string())])
@@ -85,6 +109,7 @@ fn phase_lines(s: &Summary) -> Vec<String> {
         .iter()
         .map(|p| {
             let name = match p.step.as_str() {
+                "existing" => fill(tr(l, "step_existing"), &[("p", p.target.clone())]),
                 "copy" => tr(l, "step_copy").to_string(),
                 "sync" => tr(l, "step_sync").to_string(),
                 "reread" => tr(l, "step_reread").to_string(),
@@ -226,7 +251,9 @@ where
 }
 
 /// MHL 1.1 (format « hashlist » lu par Silverstack, ShotPut, Hedge, YoYotta, mhl-tool…).
-fn mhl(s: &Summary, mtimes: &[Option<filetime::FileTime>]) -> String {
+/// Contient les fichiers vérifiés, et les copies d'origine toujours bonnes sur ce
+/// disque (`kept`) même si ce passage a été annulé ou a échoué ailleurs.
+fn mhl(s: &Summary, mtimes: &[Option<filetime::FileTime>], kept: &[Option<String>], rels: &[(String, u64)]) -> String {
     let (user, host) = user_host();
     let tag = s.job.algo.mhl_tag();
     let mut x = String::new();
@@ -240,7 +267,9 @@ fn mhl(s: &Summary, mtimes: &[Option<filetime::FileTime>]) -> String {
     let _ = writeln!(x, "    <startdate>{}</startdate>", iso(&s.started));
     let _ = writeln!(x, "    <finishdate>{}</finishdate>", iso(&s.finished));
     let _ = writeln!(x, "  </creatorinfo>");
-    for (i, f) in s.files.iter().enumerate().filter(|(_, f)| f.ok) {
+    for (i, (rel, size)) in rels.iter().enumerate() {
+        let new = s.files.get(i).filter(|f| f.ok).map(|f| &f.source_hash);
+        let Some(hash) = new.or_else(|| kept.get(i).and_then(Option::as_ref)) else { continue };
         let mdate = mtimes
             .get(i)
             .copied()
@@ -249,10 +278,10 @@ fn mhl(s: &Summary, mtimes: &[Option<filetime::FileTime>]) -> String {
             .map(|d| iso(&d))
             .unwrap_or_default();
         let _ = writeln!(x, "  <hash>");
-        let _ = writeln!(x, "    <file>{}</file>", xml_escape(&f.rel));
-        let _ = writeln!(x, "    <size>{}</size>", f.size);
+        let _ = writeln!(x, "    <file>{}</file>", xml_escape(rel));
+        let _ = writeln!(x, "    <size>{size}</size>");
         let _ = writeln!(x, "    <lastmodificationdate>{mdate}</lastmodificationdate>");
-        let _ = writeln!(x, "    <{tag}>{}</{tag}>", f.source_hash);
+        let _ = writeln!(x, "    <{tag}>{hash}</{tag}>");
         let _ = writeln!(x, "    <hashdate>{}</hashdate>", iso(&s.finished));
         let _ = writeln!(x, "  </hash>");
     }

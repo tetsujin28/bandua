@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">Bandua user guide</h1>
-<p align="center"><b>Version 0.4.0 (beta) · Windows and macOS</b></p>
+<p align="center"><b>Version 0.4.1 (beta) · Windows and macOS</b></p>
 <p align="center">
   <b>English</b> · <a href="GUIDE.fr.md">Français</a> · <a href="GUIDE.es.md">Español</a>
 </p>
@@ -189,8 +189,9 @@ Click **New offload**. The destinations and the project info (project, day, came
 
 If you run a card that Bandua has already offloaded, for example after cancelling or to add one more drive, it does not copy it again into a new folder: it **completes the original folder**.
 
-- On each destination, Bandua finds this card's dated folder from its MHL (same files, same sizes, same dates).
-- Only the missing files are copied and verified. Those already there are neither copied nor read again: to check them, use **Re-verify an MHL** (section 7). In the clip list, they show as *already copied*.
+- On each destination, Bandua finds this card's dated folder from its MHL (same files, same sizes, same dates). Every file listed in the MHL must be on the card: a single file shared by two cards, such as a LUT, is not enough to mix them up. If in doubt, the card goes into a new folder.
+- Files already there are first **read back from the drive** and compared with their MHL. In the clip list, they show as *already copied, re-read*. A damaged copy is set aside (`.HASH_ERREUR`), then copied again from the card.
+- Only the missing files are then copied and verified.
 - A drive that does not have the card yet gets all of it, in a folder with the same name as the original.
 - The MHL, the PDF report and the JSON are rewritten to cover the whole card. The log keeps its history: the previous log is kept after the new one.
 
@@ -278,9 +279,11 @@ Click **Cancel**, then **Confirm cancel** within three seconds (two clicks, to a
 | Clip in **ERROR**, `.HASH_ERREUR` file on the destination | The copy does not match the source, or the two card reads differ. | Read the log. Try another reader or cable, then **Retry this card**. |
 | "The card changed during the offload" | A file was changed, added or deleted on the card during the job. | Do not format. Make sure no other program is using the card, then run it again. |
 | **NOT ENOUGH SPACE** on a destination | The card does not fit on that drive. | Free up space or choose another drive. Bandua will not start until this is fixed. |
+| "A report could not be written" | The files are copied and verified, but a report or the MHL is missing (drive full, protected or disconnected). | Do not format. Free up space or reconnect the drive, then **Retry this card**. |
+| "An earlier offload seems to have been interrupted" (log) | A folder holds `.bandua-part` files and no MHL, after a power cut for example. Bandua leaves it untouched and copies the whole card into a new folder. | Check the old folder, then delete it yourself. |
 | "Cannot read" on the source | The card or the reader is not responding. | Reinsert the card, change readers. |
 
-**Retry this card** runs the same card again with the same settings. A new folder is created (with a `_2` suffix if needed), and faulty copies stay easy to spot thanks to their `.HASH_ERREUR` extension.
+**Retry this card** runs the same card again with the same settings. If some files had already been verified, the same folder is completed; otherwise a new folder is created. Faulty copies stay easy to spot thanks to their `.HASH_ERREUR` extension.
 
 ## 9. Good practice on set
 

@@ -3,6 +3,7 @@
 
 const I18N = {
   fr: {
+    f_empty: "Aucun fichier dans cette source : mauvais dossier, ou carte vide ou illisible.", cur_existing: "Relecture des copies déjà présentes, comparées à leur MHL…", reports_failed_msg: "Fichiers copiés et vérifiés, mais un rapport n'a pas pu être écrit (voir le log). Ne formate pas la carte, relance-la.",
     ready: "Prêt", demo: "Mode démo : données simulées",
     verification: "Vérification", algo_xxh64: "xxHash64 (standard MHL)", algo_xxh3: "XXH3-64 (plus rapide)",
     reverify_btn: "Re-vérifier un MHL", reverify_title: "Re-vérifier un dossier déjà copié à partir de son MHL",
@@ -57,10 +58,11 @@ const I18N = {
     pop_title: "Carte vérifiée", pop_sub: "{n} fichiers copiés et vérifiés sur {d} destination(s), en {t}, {r} Mo/s en moyenne.",
     pop_eject: "Éjecter la carte", pop_ejecting: "Éjection…", pop_ejected_btn: "Carte éjectée", pop_ejected: "Carte éjectée : vous pouvez la retirer du lecteur.",
     eject_fail: "Impossible d'éjecter la carte : {e}", same_disk: " · même disque que la destination {n}, place comptée pour chacune",
-    st_already: "déjà copié", pop_skipped: "Dossier complété : {s} fichier(s) étaient déjà copiés et vérifiés.",
+    st_already: "déjà copié, relu", pop_skipped: "Dossier complété : {s} fichier(s) étaient déjà copiés ; ils ont été relus et sont intacts.",
     units: ["o", "Ko", "Mo", "Go", "To"], dec: ",",
   },
   en: {
+    f_empty: "No file in this source: wrong folder, or empty or unreadable card.", cur_existing: "Reading back the copies already there, compared with their MHL…", reports_failed_msg: "Files copied and verified, but a report could not be written (see the log). Do not format the card, run it again.",
     ready: "Ready", demo: "Demo mode: simulated data",
     verification: "Verification", algo_xxh64: "xxHash64 (MHL standard)", algo_xxh3: "XXH3-64 (faster)",
     reverify_btn: "Re-verify an MHL", reverify_title: "Re-verify an already copied folder from its MHL",
@@ -115,10 +117,11 @@ const I18N = {
     pop_title: "Card verified", pop_sub: "{n} files copied and verified on {d} destination(s), in {t}, {r} MB/s on average.",
     pop_eject: "Eject card", pop_ejecting: "Ejecting…", pop_ejected_btn: "Card ejected", pop_ejected: "Card ejected: you can remove it from the reader.",
     eject_fail: "Could not eject the card: {e}", same_disk: " · same drive as destination {n}, space counted for each",
-    st_already: "already copied", pop_skipped: "Folder completed: {s} file(s) were already copied and verified.",
+    st_already: "already copied, re-read", pop_skipped: "Folder completed: {s} file(s) were already copied; they were read back and are intact.",
     units: ["B", "KB", "MB", "GB", "TB"], dec: ".",
   },
   es: {
+    f_empty: "Ningún archivo en este origen: carpeta equivocada, o tarjeta vacía o ilegible.", cur_existing: "Releyendo las copias ya presentes, comparadas con su MHL…", reports_failed_msg: "Archivos copiados y verificados, pero un informe no se pudo escribir (ver el log). No formatees la tarjeta, vuelve a lanzarla.",
     ready: "Listo", demo: "Modo demo: datos simulados",
     verification: "Verificación", algo_xxh64: "xxHash64 (estándar MHL)", algo_xxh3: "XXH3-64 (más rápido)",
     reverify_btn: "Reverificar un MHL", reverify_title: "Reverificar una carpeta ya copiada a partir de su MHL",
@@ -173,7 +176,7 @@ const I18N = {
     pop_title: "Tarjeta verificada", pop_sub: "{n} archivos copiados y verificados en {d} destino(s), en {t}, {r} MB/s de media.",
     pop_eject: "Expulsar la tarjeta", pop_ejecting: "Expulsando…", pop_ejected_btn: "Tarjeta expulsada", pop_ejected: "Tarjeta expulsada: puedes sacarla del lector.",
     eject_fail: "No se pudo expulsar la tarjeta: {e}", same_disk: " · mismo disco que el destino {n}, espacio contado para cada uno",
-    st_already: "ya copiado", pop_skipped: "Carpeta completada: {s} archivo(s) ya estaban copiados y verificados.",
+    st_already: "ya copiado, releído", pop_skipped: "Carpeta completada: {s} archivo(s) ya estaban copiados; se han releído y están intactos.",
     units: ["B", "KB", "MB", "GB", "TB"], dec: ",",
   },
 };

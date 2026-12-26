@@ -143,6 +143,106 @@ struct VMsg {
     uncached: bool,
 }
 
+/// Bilan de la relecture des copies déjà présentes.
+pub(crate) struct Existing {
+    /// (destination, fichier) dont la copie ne correspond plus à son MHL
+    pub bad: Vec<(usize, usize)>,
+    pub cancelled: bool,
+    /// Toutes les relectures ont contourné le cache du système
+    pub uncached: bool,
+    pub phases: Vec<PhaseTime>,
+}
+
+/// Complément d'un dossier : relit sur le disque les copies déjà présentes et les
+/// compare au hash de leur MHL. Un fil par disque, comme pour la vérification.
+/// `todo` : pour chaque destination, (index du fichier, chemin, hash attendu).
+pub(crate) fn check_existing(
+    job: &Job,
+    files: &[FileEntry],
+    todo: &[Vec<(usize, PathBuf, String)>],
+    cancel: &AtomicBool,
+    emit: &mut dyn FnMut(Event),
+) -> Existing {
+    let mut out = Existing { bad: vec![], cancelled: false, uncached: true, phases: vec![] };
+    let count: usize = todo.iter().map(Vec::len).sum();
+    if count == 0 {
+        return out;
+    }
+    let total: u64 = todo.iter().flatten().map(|(i, _, _)| files[*i].size).sum();
+    emit(Event::Checking { total_files: count, total_bytes: total });
+    let mut groups: Vec<(String, Vec<usize>)> = vec![];
+    for k in (0..todo.len()).filter(|&k| !todo[k].is_empty()) {
+        let key = rawio::device_key(&job.destinations[k]);
+        match groups.iter_mut().find(|(g, _)| *g == key) {
+            Some((_, v)) => v.push(k),
+            None => groups.push((key, vec![k])),
+        }
+    }
+    let done = AtomicU64::new(0);
+    let (tx, rx) = channel::<(usize, usize, bool, bool)>();
+    let (ptx, prx) = channel::<(usize, PhaseTime)>();
+    thread::scope(|scope| {
+        for (_, dests) in groups {
+            let (tx, ptx, done) = (tx.clone(), ptx.clone(), &done);
+            scope.spawn(move || {
+                let mut buf = rawio::AlignedBuf::new(BUF);
+                for k in dests {
+                    let t0 = Instant::now();
+                    let mut bytes = 0;
+                    for (i, path, want) in &todo[k] {
+                        let size = files[*i].size;
+                        let mut h = hash::Hasher::new(job.algo);
+                        let mut unc = false;
+                        let r = rawio::open_uncached(path).map_err(rawio::ReadError::Io).and_then(|(mut f, u)| {
+                            unc = u;
+                            rawio::read_sized(&mut f, size, &mut buf, |d| {
+                                if cancel.load(Ordering::Relaxed) {
+                                    return Err("annulé".into());
+                                }
+                                h.update(d);
+                                done.fetch_add(d.len() as u64, Ordering::Relaxed);
+                                Ok(())
+                            })
+                        });
+                        if cancel.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        bytes += size;
+                        let _ = tx.send((k, *i, r.is_ok() && h.finish_hex() == *want, unc));
+                    }
+                    let target = job.destinations[k].display().to_string();
+                    let _ = ptx.send((k, PhaseTime { step: "existing".into(), target, secs: t0.elapsed().as_secs_f64(), bytes }));
+                }
+            });
+        }
+        drop(tx);
+        drop(ptx);
+        let mut th = Throttle { last: Instant::now() };
+        loop {
+            match rx.recv_timeout(Duration::from_millis(80)) {
+                Ok((k, i, ok, unc)) => {
+                    out.uncached &= unc;
+                    if !ok {
+                        out.bad.push((k, i));
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+            if th.ready() {
+                let v = done.load(Ordering::Relaxed);
+                emit(Event::Progress { done: v, total, phase: Phase::Existing, file_index: 0, copied: 0, verified: v });
+            }
+        }
+    });
+    out.cancelled = cancel.load(Ordering::Relaxed);
+    let mut ph: Vec<_> = prx.iter().collect();
+    ph.sort_by_key(|(k, _)| *k);
+    out.phases = ph.into_iter().map(|(_, p)| p).collect();
+    out.bad.sort();
+    out
+}
+
 /// Déchargement de tous les fichiers. Renvoie les résultats dans l'ordre des
 /// fichiers, et `true` si l'opération a été annulée.
 #[allow(clippy::too_many_arguments)]
@@ -592,14 +692,10 @@ fn finalize(
                     let _ = filetime::set_file_mtime(fin, mt);
                 }
                 // une copie ratée lors d'un déchargement précédent est remplacée par celle-ci
-                let mut old = fin.as_os_str().to_owned();
-                old.push(".HASH_ERREUR");
-                let _ = fs::remove_file(PathBuf::from(old));
+                let _ = fs::remove_file(bad_path(fin));
             }
         } else {
-            let mut bad = fin.as_os_str().to_owned();
-            bad.push(".HASH_ERREUR");
-            let _ = fs::rename(p, PathBuf::from(bad));
+            let _ = fs::rename(p, bad_path(fin));
             if error.is_none() && !d.ok {
                 error = Some(tr(lg, "err_hash").into());
             }
