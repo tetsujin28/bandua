@@ -99,10 +99,15 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
             "An earlier offload of this card seems to have been interrupted in {p} (.bandua-part files, no MHL). Bandua leaves it untouched: check this folder before deleting it.",
             "Un volcado anterior de esta tarjeta parece haberse interrumpido en {p} (archivos .bandua-part, sin MHL). Bandua no lo toca: comprueba esta carpeta antes de borrarla.",
         ],
+        "msg_checking" => [
+            "Reprise : cette carte a déjà été déchargée sur {p}. Relecture de {n} copie(s) avant de copier le reste.",
+            "Resuming: this card was already offloaded to {p}. Reading back {n} copy(ies) before copying the rest.",
+            "Reanudación: esta tarjeta ya se volcó en {p}. Releyendo {n} copia(s) antes de copiar el resto.",
+        ],
         "msg_damaged" => [
-            "Copie abîmée, elle ne correspond plus à son MHL : {p}. Elle est mise de côté (.HASH_ERREUR) et recopiée depuis la carte.",
-            "Damaged copy, it no longer matches its MHL: {p}. It is set aside (.HASH_ERREUR) and copied again from the card.",
-            "Copia dañada, ya no coincide con su MHL: {p}. Se aparta (.HASH_ERREUR) y se copia de nuevo desde la tarjeta.",
+            "Copie abîmée, elle ne correspond plus à son MHL : {p}. Elle sera mise de côté (.HASH_ERREUR), puis recopiée depuis la carte.",
+            "Damaged copy, it no longer matches its MHL: {p}. It will be set aside (.HASH_ERREUR), then copied again from the card.",
+            "Copia dañada, ya no coincide con su MHL: {p}. Se apartará (.HASH_ERREUR) y luego se copiará de nuevo desde la tarjeta.",
         ],
         "damaged_title" => ["À contrôler", "To check", "A comprobar"],
         "damaged_line" => [

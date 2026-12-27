@@ -206,7 +206,12 @@ impl Summary {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
     /// Complément d'un dossier : relecture des copies déjà présentes, avant `Started`
-    Checking { total_files: usize, total_bytes: u64 },
+    Checking {
+        total_files: usize,
+        total_bytes: u64,
+        /// Dossier d'origine, celui qui sera complété
+        folder_name: String,
+    },
     Started { total_files: usize, total_bytes: u64, work_bytes: u64, folder_name: String,
         /// Reprise : fichiers déjà bons partout, qui ne seront pas recopiés
         already: usize,
@@ -568,6 +573,14 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
     for p in job.destinations.iter().flat_map(|d| find_interrupted(d, &files)) {
         emit(Event::Log { level: "warn".into(), message: fill(tr(lg, "msg_interrupted"), &[("p", p.display().to_string())]) });
     }
+    // Nom du dossier : celui d'origine si la carte a déjà été déchargée (le plus
+    // complet), pour que la carte porte le même nom de dossier sur tous les disques
+    let fname = priors
+        .iter()
+        .flatten()
+        .max_by(|a, b| (a.matches, &a.name).cmp(&(b.matches, &b.name)))
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| folder_name(job, started));
     // Les copies déjà présentes sont relues sur le disque et comparées à leur MHL :
     // le vert ne s'affiche jamais pour un fichier qui n'a pas été relu.
     let existing: Vec<Vec<(usize, PathBuf, String)>> = priors
@@ -581,7 +594,7 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
                 .collect()
         })
         .collect();
-    let check = pipeline::check_existing(job, &files, &existing, cancel, emit);
+    let check = pipeline::check_existing(job, &files, &existing, &fname, cancel, emit);
     let stopped = check.cancelled;
     let mut damaged: Vec<DamagedCopy> = vec![];
     if !stopped {
@@ -589,7 +602,6 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
             // Copie abîmée : mise de côté, puis recopiée depuis la carte
             let Some(p) = priors[*k].as_mut() else { continue };
             let path = p.dir.join(&files[*i].rel);
-            emit(Event::Log { level: "warn".into(), message: fill(tr(lg, "msg_damaged"), &[("p", path.display().to_string())]) });
             let _ = fs::rename(&path, bad_path(&path));
             damaged.push(DamagedCopy {
                 dest: job.destinations[*k].display().to_string(),
@@ -631,14 +643,6 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         }
     }
 
-    // Nom du dossier : celui d'origine si la carte a déjà été déchargée (le plus
-    // complet), pour que la carte porte le même nom de dossier sur tous les disques
-    let fname = priors
-        .iter()
-        .flatten()
-        .max_by(|a, b| (a.matches, &a.name).cmp(&(b.matches, &b.name)))
-        .map(|p| p.name.clone())
-        .unwrap_or_else(|| folder_name(job, started));
     let dest_dirs: Vec<PathBuf> = job
         .destinations
         .iter()
@@ -1767,14 +1771,19 @@ mod tests {
         data[1_000_000] ^= 1;
         fs::write(&bad, data).unwrap();
         filetime::set_file_mtime(&bad, mt).unwrap();
-        let (mut copied, mut warned, mut checking) = (vec![], false, false);
+        let (mut copied, mut warned, mut checking, mut announced) = (vec![], false, false, 0);
         let s2 = run(&job(&src, d), &AtomicBool::new(false), &mut |e| match e {
-            Event::Checking { total_files, .. } => {
-                assert_eq!(total_files, 6);
+            Event::Checking { total_files, folder_name, .. } => {
+                assert_eq!((total_files, &folder_name), (6, &s1.folder_name));
                 checking = true;
             }
             Event::File { rel, .. } => copied.push(rel),
-            Event::Log { level, message } => warned |= level == "warn" && message.contains("abîmée"),
+            // reprise annoncée d'abord, copie abîmée signalée avant la copie
+            Event::Log { level, message } if message.contains("abîmée") => {
+                assert!(level == "warn" && announced == 2 && copied.is_empty());
+                warned = true;
+            }
+            Event::Log { message, .. } => announced += message.contains("Reprise") as u32,
             _ => {}
         })
         .unwrap();

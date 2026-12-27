@@ -573,7 +573,9 @@ function onEvent(e) {
       break;
     case "reverify_finished": finishReverify(e.report); break;
     case "checking": // complément : les copies déjà présentes sont relues avant la copie
-      Object.assign(S, { checking: true, existing: e.total_files, t0: now(), samples: [] }); refresh();
+      Object.assign(S, { checking: true, existing: e.total_files, t0: now(), samples: [] });
+      $("fname").textContent = e.folder_name; // le dossier d'origine, pas un nouveau
+      refresh();
       break;
     case "started":
       if (S.checking) { S.checking = false; $("barVerify").style.width = "0"; $("pVerify").textContent = "0 %"; ringLabel("ring_label"); }

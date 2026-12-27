@@ -160,6 +160,7 @@ pub(crate) fn check_existing(
     job: &Job,
     files: &[FileEntry],
     todo: &[Vec<(usize, PathBuf, String)>],
+    folder_name: &str,
     cancel: &AtomicBool,
     emit: &mut dyn FnMut(Event),
 ) -> Existing {
@@ -169,7 +170,11 @@ pub(crate) fn check_existing(
         return out;
     }
     let total: u64 = todo.iter().flatten().map(|(i, _, _)| files[*i].size).sum();
-    emit(Event::Checking { total_files: count, total_bytes: total });
+    emit(Event::Checking { total_files: count, total_bytes: total, folder_name: folder_name.into() });
+    for (k, list) in todo.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
+        let args = [("p", job.destinations[k].display().to_string()), ("n", list.len().to_string())];
+        emit(Event::Log { level: "info".into(), message: fill(tr(&job.lang, "msg_checking"), &args) });
+    }
     let mut groups: Vec<(String, Vec<usize>)> = vec![];
     for k in (0..todo.len()).filter(|&k| !todo[k].is_empty()) {
         let key = rawio::device_key(&job.destinations[k]);
@@ -223,6 +228,11 @@ pub(crate) fn check_existing(
                 Ok((k, i, ok, unc)) => {
                     out.uncached &= unc;
                     if !ok {
+                        // signalée tout de suite, sans attendre la fin de la relecture
+                        if let Some((_, path, _)) = todo[k].iter().find(|t| t.0 == i) {
+                            let args = [("p", path.display().to_string())];
+                            emit(Event::Log { level: "warn".into(), message: fill(tr(&job.lang, "msg_damaged"), &args) });
+                        }
                         out.bad.push((k, i));
                     }
                 }
