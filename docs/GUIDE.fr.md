@@ -190,7 +190,7 @@ Cliquez sur **Nouveau déchargement**. Les destinations et les informations du p
 Si vous relancez une carte que Bandua a déjà déchargée, par exemple après une annulation ou pour ajouter un disque de plus, il ne la recopie pas dans un nouveau dossier : il **complète le dossier d'origine**.
 
 - Sur chaque destination, Bandua retrouve le dossier daté de cette carte grâce à son MHL (mêmes fichiers, mêmes tailles, mêmes dates). Tous les fichiers cités par le MHL doivent être sur la carte : un simple fichier commun à deux cartes, une LUT par exemple, ne suffit pas à les confondre. Au moindre doute, la carte part dans un nouveau dossier.
-- Les fichiers déjà là sont d'abord **relus sur le disque** et comparés à leur MHL. Dans la liste des clips, ils apparaissent comme *déjà copié, relu*. Une copie abîmée est mise de côté (`.HASH_ERREUR`) puis recopiée depuis la carte.
+- Les fichiers déjà là sont d'abord **relus sur le disque** et comparés à leur MHL. Dans la liste des clips, ils apparaissent comme *déjà copié, relu*. Une copie abîmée est mise de côté (`.HASH_ERREUR`) puis recopiée depuis la carte. Le log, le PDF et la fenêtre de fin le signalent : contrôlez alors le disque, son câble et son boîtier.
 - Seuls les fichiers qui manquent sont ensuite copiés et vérifiés.
 - Un disque qui n'a pas encore la carte la reçoit en entier, dans un dossier qui porte le même nom que l'original.
 - Le MHL, le rapport PDF et le JSON sont réécrits pour couvrir toute la carte. Le log, lui, garde l'historique : le log précédent est conservé à la suite du nouveau.

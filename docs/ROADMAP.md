@@ -120,7 +120,8 @@ Mon objectif n'est pas de remplacer ShotPut sur un long métrage. Je veux que Ba
 - v0.4.0 : fenêtre verte de fin avec éjection de la carte, son réglable, jauge d'espace disque par disque, durée et débit de chaque étape dans le log et le PDF, complément du dossier d'origine quand on relance une carte déjà déchargée.
 - v0.4.1 (prête, pas encore publiée) : corrections de fiabilité.
   - Deux cartes qui partagent un petit fichier (une LUT, par exemple) ne sont plus mélangées dans le même dossier : tous les fichiers du MHL doivent être sur la carte, dont au moins un clip.
-  - Complément : les copies déjà présentes sont relues avant toute chose. Une copie abîmée est mise de côté puis recopiée.
+  - Complément : les copies déjà présentes sont relues avant toute chose. Une copie abîmée est mise de côté puis recopiée, et signalée dans le log, le PDF et la fenêtre de fin.
+  - Reprise : message clair pendant la copie, et les fichiers déjà bons comptent dans le pourcentage de chaque clip.
   - Un rapport ou un MHL non écrit n'est plus un succès. Les rapports sont écrits dans un fichier temporaire puis renommés, le MHL en premier.
   - Une source vide est une erreur.
   - Les restes d'un déchargement interrompu net sont signalés, jamais touchés.

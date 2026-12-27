@@ -102,6 +102,15 @@ fn completion_line(s: &Summary) -> String {
     fill(tr(&s.job.lang, "completion"), &[("c", added.to_string()), ("s", s.skipped.to_string())])
 }
 
+/// Bilan des copies trouvées abîmées, en une phrase
+fn damaged_line(s: &Summary) -> String {
+    fill(tr(&s.job.lang, "damaged_line"), &[("n", s.damaged.len().to_string())])
+}
+
+fn damaged_state(s: &Summary, c: &crate::DamagedCopy) -> &'static str {
+    tr(&s.job.lang, if c.repaired { "damaged_repaired" } else { "damaged_not_repaired" })
+}
+
 /// Une ligne par étape : « Copie de la carte : 6 min 10 s (410 MB/s) »
 fn phase_lines(s: &Summary) -> Vec<String> {
     let l = s.job.lang.as_str();
@@ -154,6 +163,12 @@ fn log_text(s: &Summary) -> String {
     row(&mut t, tr(l, "status"), status_word(s).into());
     if s.completing {
         row(&mut t, tr(l, "completion_short"), completion_line(s));
+    }
+    if !s.damaged.is_empty() {
+        row(&mut t, tr(l, "damaged_title"), damaged_line(s));
+        for c in &s.damaged {
+            let _ = writeln!(t, "{:<20}{} ({})", "", c.path, damaged_state(s, c));
+        }
     }
     row(&mut t, tr(l, "folder"), s.folder_name.clone());
     row(&mut t, tr(l, "project"), j.project.clone());
@@ -296,6 +311,7 @@ const MUTED: (f32, f32, f32) = (0.45, 0.47, 0.50);
 const RULE: (f32, f32, f32) = (0.86, 0.87, 0.88);
 const BAND: (f32, f32, f32) = (0.07, 0.075, 0.085);
 const ACCENT: (f32, f32, f32) = (0.91, 0.64, 0.24);
+const WARN: (f32, f32, f32) = (0.76, 0.42, 0.04); // orange lisible sur blanc
 const OK: (f32, f32, f32) = (0.13, 0.62, 0.40);
 const BAD: (f32, f32, f32) = (0.85, 0.24, 0.22);
 const WHITE: (f32, f32, f32) = (1.0, 1.0, 1.0);
@@ -371,6 +387,28 @@ fn pdf_report(s: &Summary) -> Vec<u8> {
         y += 15.0;
         p.text(m, y, 7.5, Font::Bold, MUTED, &up("completion_short"));
         p.text(m + 95.0, y, 8.5, Font::Regular, INK, &fit(&completion_line(s), 420.0, 8.5, Font::Regular));
+    }
+    if !s.damaged.is_empty() {
+        y += 15.0;
+        p.text(m, y, 7.5, Font::Bold, WARN, &up("damaged_title"));
+        for (i, line) in wrap(&damaged_line(s), 80).iter().enumerate() {
+            if i > 0 {
+                y += 11.0;
+            }
+            p.text(m + 95.0, y, 8.5, Font::Bold, WARN, line);
+        }
+        const MAX: usize = 5;
+        for c in s.damaged.iter().take(MAX) {
+            y += 11.0;
+            let name = c.rel.rsplit('/').next().unwrap_or(&c.rel);
+            let line = format!("{name}  ·  {}  ·  {}", c.dest, damaged_state(s, c));
+            p.text(m + 95.0, y, 8.5, Font::Regular, INK, &fit(&line, 420.0, 8.5, Font::Regular));
+        }
+        if s.damaged.len() > MAX {
+            y += 11.0;
+            let line = fill(tr(l, "msg_extra_more"), &[("n", (s.damaged.len() - MAX).to_string())]);
+            p.text(m + 95.0, y, 8.5, Font::Regular, INK, &line);
+        }
     }
     let steps = phase_lines(s);
     if !steps.is_empty() {

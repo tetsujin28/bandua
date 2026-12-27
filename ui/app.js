@@ -466,7 +466,8 @@ function refresh() {
   $("go").disabled = !S.running && !ready && !lastOk();
   if (!S.cancelArmed) $("go").textContent = S.running ? t("cancel") : S.summary ? t(lastOk() ? "new_offload" : "retry") : t("start");
   $("go").classList.toggle("stop", S.running);
-  if (S.running) $("footMsg").textContent = t(S.mode === "reverify" ? "f_reverifying" : "f_running");
+  if (S.running) $("footMsg").textContent = S.mode === "reverify" ? t("f_reverifying")
+    : S.already ? t("f_resuming", { s: S.already, c: S.totalFiles - S.already }) : t("f_running");
   else if (S.rvReport) $("footMsg").textContent = rvMsg(S.rvReport);
   else if (!S.summary)
     $("footMsg").textContent = !S.info ? t("f_pick_src") : empty ? t("f_empty") : !S.dests.length ? t("f_add_dest")
@@ -553,7 +554,7 @@ async function start() {
   resetDashboard();
   $("log").innerHTML = "";
   S.reread = job.source_reread; S.nDest = job.destinations.length;
-  S.running = true; S.checking = false; refresh(); setChip("run", "chip_copy");
+  S.running = true; S.checking = false; S.already = 0; refresh(); setChip("run", "chip_copy");
   try { await api.start(job); } catch (e) { S.running = false; refresh(); setChip("err", "chip_error"); log("fatal", String(e)); }
 }
 
@@ -583,6 +584,9 @@ function onEvent(e) {
       Object.assign(S, { activeClip: null, lastCopied: 0, fileStartCopied: 0, clipCopy: (S.tableClips || []).map(() => 0), clipFiles: (S.tableClips || []).map(() => 0), clipSkip: (S.tableClips || []).map(() => 0) });
       if (S.mode === "reverify") S.n = 0; else $("fname").textContent = e.folder_name;
       $("filesDone").textContent = `0/${e.total_files}`;
+      // reprise : on dit clairement que seuls les fichiers manquants sont copiés
+      S.already = S.mode === "reverify" ? 0 : e.already || 0;
+      if (S.already) refresh();
       break;
     case "file": {
       // le fichier précédent est entièrement copié
@@ -597,7 +601,7 @@ function onEvent(e) {
       const k = S.fileToClip[e.index];
       if (S.activeClip != null && S.activeClip !== k) $("clip" + S.activeClip)?.classList.remove("active");
       S.activeClip = k;
-      if (k != null && S.clipState[k][0] === "wait") setClip(k, "run", 0);
+      if (k != null && S.clipState[k][0] === "wait") setClip(k, "run", S.mode === "reverify" ? 0 : Math.min(1, S.clipCopy[k] / S.tableClips[k].bytes));
       else if (k != null && S.clipState[k][0] === "run") $("clip" + k)?.classList.add("active");
       if (k != null) $("clip" + k)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       break;
@@ -610,7 +614,7 @@ function onEvent(e) {
       if (k != null && S.mode !== "reverify") {
         // les fichiers sont vérifiés en parallèle, pas forcément dans l'ordre
         S.clipFiles[k]++;
-        if (r.skipped) S.clipSkip[k]++;
+        if (r.skipped) { S.clipSkip[k]++; S.clipCopy[k] += r.size; } // déjà bon : compte dans le pourcentage du clip
         // clip entièrement copié lors d'un déchargement précédent : « déjà copié »
         if (!r.ok) setClip(k, "err", 0, "st_error");
         else if (S.clipState[k][0] !== "err" && S.clipFiles[k] >= S.tableClips[k].files.length)
@@ -743,6 +747,7 @@ function showDone() {
   $("modal").innerHTML = `<div class="modal"><div class="box done">
     <h2>${check}<div>${esc(t("pop_title"))}<div class="by">${esc(sum.folder_name || "")}</div></div></h2>
     <p style="margin-top:14px">${esc(t("pop_sub", { n: sum.files_ok, d: sum.dest_dirs.length, r: Math.round(sum.avg_mb_s), t: fmtTime(sum.duration_s) }) + (sum.skipped ? " " + t("pop_skipped", { s: sum.skipped }) : ""))}</p>
+    ${sum.damaged?.length ? `<div class="warn">${esc(t("pop_damaged", { n: sum.damaged.length }))}<br>${sum.damaged.slice(0, 3).map((c) => `<b>${esc(c.rel.split("/").pop())}</b> (${esc(c.dest)})`).join("<br>")}${sum.damaged.length > 3 ? "<br>…" : ""}</div>` : ""}
     <p class="ejmsg">${esc(ej ? t("pop_ejected") : "")}</p>
     <div class="acts">
       <button class="sec" id="mclose">${esc(t("close"))}</button>

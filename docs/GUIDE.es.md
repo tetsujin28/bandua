@@ -190,7 +190,7 @@ Haz clic en **Nuevo volcado**. Los destinos y los datos del proyecto (proyecto, 
 Si vuelves a lanzar una tarjeta que Bandua ya ha volcado, por ejemplo tras una cancelación o para añadir un disco más, no la copia de nuevo en otra carpeta: **completa la carpeta de origen**.
 
 - En cada destino, Bandua encuentra la carpeta con fecha de esta tarjeta gracias a su MHL (mismos archivos, mismos tamaños, mismas fechas). Todos los archivos citados por el MHL deben estar en la tarjeta: un simple archivo común a dos tarjetas, una LUT por ejemplo, no basta para confundirlas. Ante la menor duda, la tarjeta va a una carpeta nueva.
-- Los archivos que ya están se **releen primero desde el disco** y se comparan con su MHL. En la lista de clips aparecen como *ya copiado, releído*. Una copia dañada se aparta (`.HASH_ERREUR`) y se copia de nuevo desde la tarjeta.
+- Los archivos que ya están se **releen primero desde el disco** y se comparan con su MHL. En la lista de clips aparecen como *ya copiado, releído*. Una copia dañada se aparta (`.HASH_ERREUR`) y se copia de nuevo desde la tarjeta. El log, el PDF y la ventana final lo señalan: comprueba entonces el disco, su cable y su caja.
 - Después solo se copian y verifican los archivos que faltan.
 - Un disco que aún no tiene la tarjeta la recibe entera, en una carpeta con el mismo nombre que la original.
 - El MHL, el informe PDF y el JSON se reescriben para cubrir toda la tarjeta. El log conserva el historial: el log anterior se guarda a continuación del nuevo.

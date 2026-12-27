@@ -104,6 +104,14 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
             "Damaged copy, it no longer matches its MHL: {p}. It is set aside (.HASH_ERREUR) and copied again from the card.",
             "Copia dañada, ya no coincide con su MHL: {p}. Se aparta (.HASH_ERREUR) y se copia de nuevo desde la tarjeta.",
         ],
+        "damaged_title" => ["À contrôler", "To check", "A comprobar"],
+        "damaged_line" => [
+            "{n} copie(s) abîmée(s) trouvée(s) avant la copie. Contrôlez ce disque, son câble et son boîtier.",
+            "{n} damaged copy(ies) found before copying. Check this drive, its cable and its enclosure.",
+            "{n} copia(s) dañada(s) encontrada(s) antes de copiar. Comprueba este disco, su cable y su caja.",
+        ],
+        "damaged_repaired" => ["recopiée et vérifiée", "copied again and verified", "copiada de nuevo y verificada"],
+        "damaged_not_repaired" => ["non remplacée", "not replaced", "no reemplazada"],
         "msg_reports_failed" => [
             "Fichiers copiés et vérifiés, mais au moins un rapport n'a pas pu être écrit",
             "Files copied and verified, but at least one report could not be written",

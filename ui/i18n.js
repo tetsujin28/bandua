@@ -3,6 +3,7 @@
 
 const I18N = {
   fr: {
+    f_resuming: "Reprise : {s} fichier(s) déjà bon(s), {c} à copier. Ne retire pas la carte ni les disques.", pop_damaged: "{n} copie(s) abîmée(s) trouvée(s), puis recopiée(s) et vérifiée(s). Contrôlez ce disque, son câble et son boîtier.",
     f_empty: "Aucun fichier dans cette source : mauvais dossier, ou carte vide ou illisible.", cur_existing: "Relecture des copies déjà présentes, comparées à leur MHL…", reports_failed_msg: "Fichiers copiés et vérifiés, mais un rapport n'a pas pu être écrit (voir le log). Ne formate pas la carte, relance-la.",
     ready: "Prêt", demo: "Mode démo : données simulées",
     verification: "Vérification", algo_xxh64: "xxHash64 (standard MHL)", algo_xxh3: "XXH3-64 (plus rapide)",
@@ -62,6 +63,7 @@ const I18N = {
     units: ["o", "Ko", "Mo", "Go", "To"], dec: ",",
   },
   en: {
+    f_resuming: "Resuming: {s} file(s) already good, {c} to copy. Do not remove the card or the drives.", pop_damaged: "{n} damaged copy(ies) found, then copied again and verified. Check this drive, its cable and its enclosure.",
     f_empty: "No file in this source: wrong folder, or empty or unreadable card.", cur_existing: "Reading back the copies already there, compared with their MHL…", reports_failed_msg: "Files copied and verified, but a report could not be written (see the log). Do not format the card, run it again.",
     ready: "Ready", demo: "Demo mode: simulated data",
     verification: "Verification", algo_xxh64: "xxHash64 (MHL standard)", algo_xxh3: "XXH3-64 (faster)",
@@ -121,6 +123,7 @@ const I18N = {
     units: ["B", "KB", "MB", "GB", "TB"], dec: ".",
   },
   es: {
+    f_resuming: "Reanudación: {s} archivo(s) ya correcto(s), {c} por copiar. No retires la tarjeta ni los discos.", pop_damaged: "{n} copia(s) dañada(s) encontrada(s), luego copiada(s) de nuevo y verificada(s). Comprueba este disco, su cable y su caja.",
     f_empty: "Ningún archivo en este origen: carpeta equivocada, o tarjeta vacía o ilegible.", cur_existing: "Releyendo las copias ya presentes, comparadas con su MHL…", reports_failed_msg: "Archivos copiados y verificados, pero un informe no se pudo escribir (ver el log). No formatees la tarjeta, vuelve a lanzarla.",
     ready: "Listo", demo: "Modo demo: datos simulados",
     verification: "Verificación", algo_xxh64: "xxHash64 (estándar MHL)", algo_xxh3: "XXH3-64 (más rápido)",

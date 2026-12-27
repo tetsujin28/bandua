@@ -190,7 +190,7 @@ Click **New offload**. The destinations and the project info (project, day, came
 If you run a card that Bandua has already offloaded, for example after cancelling or to add one more drive, it does not copy it again into a new folder: it **completes the original folder**.
 
 - On each destination, Bandua finds this card's dated folder from its MHL (same files, same sizes, same dates). Every file listed in the MHL must be on the card: a single file shared by two cards, such as a LUT, is not enough to mix them up. If in doubt, the card goes into a new folder.
-- Files already there are first **read back from the drive** and compared with their MHL. In the clip list, they show as *already copied, re-read*. A damaged copy is set aside (`.HASH_ERREUR`), then copied again from the card.
+- Files already there are first **read back from the drive** and compared with their MHL. In the clip list, they show as *already copied, re-read*. A damaged copy is set aside (`.HASH_ERREUR`), then copied again from the card. The log, the PDF and the end window report it: check the drive, its cable and its enclosure.
 - Only the missing files are then copied and verified.
 - A drive that does not have the card yet gets all of it, in a folder with the same name as the original.
 - The MHL, the PDF report and the JSON are rewritten to cover the whole card. The log keeps its history: the previous log is kept after the new one.

@@ -160,6 +160,22 @@ pub struct Summary {
     /// sans MHL ni rapport à jour, le déchargement n'est pas un succès
     #[serde(default)]
     pub report_errors: Vec<String>,
+    /// Complément : copies déjà présentes trouvées abîmées. Même recopiées et
+    /// vérifiées, elles sont signalées : le disque est peut-être en cause.
+    #[serde(default)]
+    pub damaged: Vec<DamagedCopy>,
+}
+
+/// Copie qui ne correspondait plus à son MHL quand le dossier a été complété.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DamagedCopy {
+    /// Destination concernée, telle que choisie par l'utilisateur
+    pub dest: String,
+    pub rel: String,
+    /// Chemin complet de la copie
+    pub path: String,
+    /// Recopiée depuis la carte et vérifiée
+    pub repaired: bool,
 }
 
 /// Une étape du déchargement et sa durée, pour comprendre ce qui ralentit.
@@ -191,7 +207,10 @@ impl Summary {
 pub enum Event {
     /// Complément d'un dossier : relecture des copies déjà présentes, avant `Started`
     Checking { total_files: usize, total_bytes: u64 },
-    Started { total_files: usize, total_bytes: u64, work_bytes: u64, folder_name: String },
+    Started { total_files: usize, total_bytes: u64, work_bytes: u64, folder_name: String,
+        /// Reprise : fichiers déjà bons partout, qui ne seront pas recopiés
+        already: usize,
+    },
     File { index: usize, rel: String, size: u64 },
     /// `copied` : octets lus sur la carte et confiés aux destinations ;
     /// `verified` : octets relus (destinations et seconde lecture de la carte)
@@ -564,6 +583,7 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         .collect();
     let check = pipeline::check_existing(job, &files, &existing, cancel, emit);
     let stopped = check.cancelled;
+    let mut damaged: Vec<DamagedCopy> = vec![];
     if !stopped {
         for (k, i) in &check.bad {
             // Copie abîmée : mise de côté, puis recopiée depuis la carte
@@ -571,6 +591,12 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
             let path = p.dir.join(&files[*i].rel);
             emit(Event::Log { level: "warn".into(), message: fill(tr(lg, "msg_damaged"), &[("p", path.display().to_string())]) });
             let _ = fs::rename(&path, bad_path(&path));
+            damaged.push(DamagedCopy {
+                dest: job.destinations[*k].display().to_string(),
+                rel: files[*i].rel.clone(),
+                path: path.display().to_string(),
+                repaired: false,
+            });
             p.have.remove(&files[*i].rel);
         }
     }
@@ -642,6 +668,7 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
             total_bytes: copy_bytes,
             work_bytes: work,
             folder_name: fname.clone(),
+            already: need.iter().filter(|r| !r.iter().any(|&x| x)).count(),
         });
     }
     // Fichiers déjà copiés partout, relus à l'instant : pas recopiés
@@ -701,6 +728,9 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         pipeline::offload_files(job, lg, &files, &dest_dirs, &need, &known, prior_results, copy_bytes, work, cancel, emit)
     };
     phases.splice(0..0, check.phases);
+    for c in &mut damaged {
+        c.repaired = results.iter().any(|r| r.ok && r.rel == c.rel);
+    }
 
     // La carte a-t-elle changé pendant le déchargement ?
     let source_changes = if cancelled { vec![] } else { source_changes(lg, &job.source, &files, &results) };
@@ -760,6 +790,7 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         skipped,
         copied_bytes: copy_bytes,
         report_errors: vec![],
+        damaged,
     };
     summary.ok = summary.success();
     if summary.files_ok > 0 && !summary.uncached {
@@ -974,7 +1005,7 @@ pub fn reverify(
             clips,
         },
     });
-    emit(Event::Started { total_files: entries.len(), total_bytes, work_bytes: total_bytes, folder_name: folder_name.clone() });
+    emit(Event::Started { total_files: entries.len(), total_bytes, work_bytes: total_bytes, folder_name: folder_name.clone(), already: 0 });
     emit(Event::Log {
         level: "info".into(),
         message: fill(
@@ -1583,8 +1614,11 @@ mod tests {
         .unwrap();
         assert!(s1.cancelled && s1.files_ok >= 1);
         let mut copied_again = vec![];
+        let mut resumed = 0;
         let s2 = run(&job(&src, d), &AtomicBool::new(false), &mut |e| {
-            if let Event::File { rel, .. } = e {
+            if let Event::Started { already, .. } = e {
+                resumed = already;
+            } else if let Event::File { rel, .. } = e {
                 copied_again.push(rel);
             }
         })
@@ -1592,7 +1626,8 @@ mod tests {
         assert!(s2.success(), "{:?}", s2.files.iter().find(|f| !f.ok));
         assert!(s2.completing);
         assert_eq!(s2.dest_dirs, s1.dest_dirs);
-        assert_eq!(s2.skipped, s1.files_ok);
+        assert_eq!((s2.skipped, resumed), (s1.files_ok, s1.files_ok));
+        assert!(s2.damaged.is_empty());
         assert_eq!(copied_again.len(), 80 - s1.files_ok);
         all_copied(&s2, &src);
         // le log garde l'historique
@@ -1741,6 +1776,13 @@ mod tests {
         .unwrap();
         assert!(s2.success() && checking && warned);
         assert_eq!(copied, [clip]);
+        // l'incident reste écrit dans le log et le JSON, même réparé
+        assert_eq!(s2.damaged.len(), 1);
+        assert!(s2.damaged[0].repaired && s2.damaged[0].rel == clip);
+        for p in s2.reports.iter().filter(|p| p.to_string_lossy().ends_with("_log.txt")) {
+            let log = fs::read_to_string(p).unwrap();
+            assert!(log.contains(tr("fr", "damaged_title")) && log.contains(&s2.damaged[0].path), "{log}");
+        }
         assert_eq!(s2.dest_dirs, s1.dest_dirs);
         all_copied(&s2, &src);
         let _ = fs::remove_dir_all(&root);
