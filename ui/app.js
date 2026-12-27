@@ -467,7 +467,7 @@ function refresh() {
   if (!S.cancelArmed) $("go").textContent = S.running ? t("cancel") : S.summary ? t(lastOk() ? "new_offload" : "retry") : t("start");
   $("go").classList.toggle("stop", S.running);
   if (S.running) $("footMsg").textContent = S.mode === "reverify" ? t("f_reverifying")
-    : S.already ? t("f_resuming", { s: S.already, c: S.totalFiles - S.already }) : t("f_running");
+    : S.checking ? t("f_checking", { n: S.existing }) : S.already ? t("f_resuming", { s: S.already, c: S.totalFiles - S.already }) : t("f_running");
   else if (S.rvReport) $("footMsg").textContent = rvMsg(S.rvReport);
   else if (!S.summary)
     $("footMsg").textContent = !S.info ? t("f_pick_src") : empty ? t("f_empty") : !S.dests.length ? t("f_add_dest")
@@ -573,7 +573,7 @@ function onEvent(e) {
       break;
     case "reverify_finished": finishReverify(e.report); break;
     case "checking": // complément : les copies déjà présentes sont relues avant la copie
-      Object.assign(S, { checking: true, t0: now(), samples: [] });
+      Object.assign(S, { checking: true, existing: e.total_files, t0: now(), samples: [] }); refresh();
       break;
     case "started":
       if (S.checking) { S.checking = false; $("barVerify").style.width = "0"; $("pVerify").textContent = "0 %"; ringLabel("ring_label"); }
@@ -586,7 +586,7 @@ function onEvent(e) {
       $("filesDone").textContent = `0/${e.total_files}`;
       // reprise : on dit clairement que seuls les fichiers manquants sont copiés
       S.already = S.mode === "reverify" ? 0 : e.already || 0;
-      if (S.already) refresh();
+      refresh();
       break;
     case "file": {
       // le fichier précédent est entièrement copié

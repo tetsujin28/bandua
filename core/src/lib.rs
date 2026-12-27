@@ -777,7 +777,9 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         files_ok,
         files_failed: results.len() - files_ok,
         cancelled,
-        avg_mb_s: copy_bytes as f64 / 1_000_000.0 / secs,
+        // Débit sur tout ce qui a été traité : dans un complément, les copies déjà
+        // présentes ont été relues, elles comptent autant que les fichiers recopiés
+        avg_mb_s: if cancelled { copy_bytes } else { info.total_bytes } as f64 / 1_000_000.0 / secs,
         brand: info.brand_label.clone(),
         clips,
         uncached: results.iter().any(|r| r.ok) && results.iter().filter(|r| r.ok).all(|r| r.uncached),
@@ -1672,6 +1674,8 @@ mod tests {
         .unwrap();
         assert!(s2.success() && s2.completing);
         assert_eq!((files, s2.skipped, s2.copied_bytes), (0, 3, 0));
+        // tout a été relu : le débit moyen n'est pas nul
+        assert!(s2.avg_mb_s > 0.0);
         assert_eq!(s2.dest_dirs, s1.dest_dirs);
         all_copied(&s2, &src);
         // la date de modification est bien relue dans le MHL
