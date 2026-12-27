@@ -89,6 +89,44 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         "msg_fail" => ["ÉCHEC", "FAILED", "FALLO"],
         "err_no_dest" => ["Aucune destination choisie", "No destination selected", "Ningún destino seleccionado"],
         "err_src" => ["Source introuvable : {p}", "Source not found: {p}", "Origen no encontrado: {p}"],
+        "err_empty" => [
+            "Aucun fichier à copier dans {p} : mauvais dossier, ou carte vide ou illisible",
+            "No file to copy in {p}: wrong folder, or empty or unreadable card",
+            "Ningún archivo que copiar en {p}: carpeta equivocada, o tarjeta vacía o ilegible",
+        ],
+        "msg_interrupted" => [
+            "Un déchargement précédent de cette carte semble avoir été interrompu dans {p} (fichiers .bandua-part, aucun MHL). Bandua n'y touche pas : contrôlez ce dossier avant de le supprimer.",
+            "An earlier offload of this card seems to have been interrupted in {p} (.bandua-part files, no MHL). Bandua leaves it untouched: check this folder before deleting it.",
+            "Un volcado anterior de esta tarjeta parece haberse interrumpido en {p} (archivos .bandua-part, sin MHL). Bandua no lo toca: comprueba esta carpeta antes de borrarla.",
+        ],
+        "msg_checking" => [
+            "Reprise : cette carte a déjà été déchargée sur {p}. Relecture de {n} copie(s) avant de copier le reste.",
+            "Resuming: this card was already offloaded to {p}. Reading back {n} copy(ies) before copying the rest.",
+            "Reanudación: esta tarjeta ya se volcó en {p}. Releyendo {n} copia(s) antes de copiar el resto.",
+        ],
+        "msg_damaged" => [
+            "Copie abîmée, elle ne correspond plus à son MHL : {p}. Elle sera mise de côté (.HASH_ERREUR), puis recopiée depuis la carte.",
+            "Damaged copy, it no longer matches its MHL: {p}. It will be set aside (.HASH_ERREUR), then copied again from the card.",
+            "Copia dañada, ya no coincide con su MHL: {p}. Se apartará (.HASH_ERREUR) y luego se copiará de nuevo desde la tarjeta.",
+        ],
+        "damaged_title" => ["À contrôler", "To check", "A comprobar"],
+        "damaged_line" => [
+            "{n} copie(s) abîmée(s) trouvée(s) avant la copie. Contrôlez ce disque, son câble et son boîtier.",
+            "{n} damaged copy(ies) found before copying. Check this drive, its cable and its enclosure.",
+            "{n} copia(s) dañada(s) encontrada(s) antes de copiar. Comprueba este disco, su cable y su caja.",
+        ],
+        "damaged_repaired" => ["recopiée et vérifiée", "copied again and verified", "copiada de nuevo y verificada"],
+        "damaged_not_repaired" => ["non remplacée", "not replaced", "no reemplazada"],
+        "msg_reports_failed" => [
+            "Fichiers copiés et vérifiés, mais au moins un rapport n'a pas pu être écrit",
+            "Files copied and verified, but at least one report could not be written",
+            "Archivos copiados y verificados, pero al menos un informe no se pudo escribir",
+        ],
+        "step_existing" => [
+            "Relecture des copies déjà présentes sur {p}",
+            "Read-back of the copies already on {p}",
+            "Relectura de las copias ya presentes en {p}",
+        ],
         "err_dest" => ["Destination introuvable : {p}", "Destination not found: {p}", "Destino no encontrado: {p}"],
         "err_dest_in_src" => [
             "La destination est à l'intérieur de la source : {p}",
@@ -248,9 +286,9 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         ],
         "steps" => ["Étapes", "Steps", "Etapas"],
         "msg_complete" => [
-            "Carte déjà déchargée dans {p} : {s} fichier(s) déjà copié(s) et vérifié(s), {c} à copier",
-            "Card already offloaded to {p}: {s} file(s) already copied and verified, {c} to copy",
-            "Tarjeta ya volcada en {p}: {s} archivo(s) ya copiado(s) y verificado(s), {c} por copiar",
+            "Carte déjà déchargée dans {p} : {s} fichier(s) déjà copié(s), relu(s) et intact(s), {c} à copier",
+            "Card already offloaded to {p}: {s} file(s) already copied, read back and intact, {c} to copy",
+            "Tarjeta ya volcada en {p}: {s} archivo(s) ya copiado(s), releído(s) e intacto(s), {c} por copiar",
         ],
         "msg_complete_new" => [
             "La carte n'est pas encore sur ce disque : copie complète dans {p}",
@@ -258,9 +296,9 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
             "La tarjeta aún no está en este disco: copia completa en {p}",
         ],
         "completion" => [
-            "Dossier complété : {c} fichier(s) ajouté(s), {s} déjà présent(s) et non relu(s)",
-            "Folder completed: {c} file(s) added, {s} already there and not read again",
-            "Carpeta completada: {c} archivo(s) añadido(s), {s} ya presente(s) y no releído(s)",
+            "Dossier complété : {c} fichier(s) ajouté(s), {s} déjà présent(s), relu(s) et intact(s)",
+            "Folder completed: {c} file(s) added, {s} already there, read back and intact",
+            "Carpeta completada: {c} archivo(s) añadido(s), {s} ya presente(s), releído(s) e intacto(s)",
         ],
         "completion_short" => ["Complément", "Completion", "Complemento"],
         "prev_log" => ["Log précédent", "Previous log", "Log anterior"],

@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">Bandua, mode d'emploi</h1>
-<p align="center"><b>Version 0.4.0 (bêta) · Windows et macOS</b></p>
+<p align="center"><b>Version 0.4.1 (bêta) · Windows et macOS</b></p>
 <p align="center">
   <a href="GUIDE.md">English</a> · <b>Français</b> · <a href="GUIDE.es.md">Español</a>
 </p>
@@ -189,8 +189,9 @@ Cliquez sur **Nouveau déchargement**. Les destinations et les informations du p
 
 Si vous relancez une carte que Bandua a déjà déchargée, par exemple après une annulation ou pour ajouter un disque de plus, il ne la recopie pas dans un nouveau dossier : il **complète le dossier d'origine**.
 
-- Sur chaque destination, Bandua retrouve le dossier daté de cette carte grâce à son MHL (mêmes fichiers, mêmes tailles, mêmes dates).
-- Seuls les fichiers qui manquent sont copiés et vérifiés. Ceux qui sont déjà là ne sont ni recopiés ni relus : pour les contrôler, utilisez **Re-vérifier un MHL** (section 7). Dans la liste des clips, ils apparaissent comme *déjà copié*.
+- Sur chaque destination, Bandua retrouve le dossier daté de cette carte grâce à son MHL (mêmes fichiers, mêmes tailles, mêmes dates). Tous les fichiers cités par le MHL doivent être sur la carte : un simple fichier commun à deux cartes, une LUT par exemple, ne suffit pas à les confondre. Au moindre doute, la carte part dans un nouveau dossier.
+- Les fichiers déjà là sont d'abord **relus sur le disque** et comparés à leur MHL. Dans la liste des clips, ils apparaissent comme *déjà copié, relu*. Une copie abîmée est mise de côté (`.HASH_ERREUR`) puis recopiée depuis la carte. Le log, le PDF et la fenêtre de fin le signalent : contrôlez alors le disque, son câble et son boîtier.
+- Seuls les fichiers qui manquent sont ensuite copiés et vérifiés.
 - Un disque qui n'a pas encore la carte la reçoit en entier, dans un dossier qui porte le même nom que l'original.
 - Le MHL, le rapport PDF et le JSON sont réécrits pour couvrir toute la carte. Le log, lui, garde l'historique : le log précédent est conservé à la suite du nouveau.
 
@@ -278,9 +279,11 @@ Cliquez sur **Annuler**, puis sur **Confirmer l'annulation** dans les trois seco
 | Clip en **ERREUR**, fichier `.HASH_ERREUR` sur la destination | La copie ne correspond pas à la source, ou les deux lectures de la carte diffèrent. | Lire le log. Essayer un autre lecteur ou un autre câble, puis **Relancer cette carte**. |
 | « La carte a changé pendant le déchargement » | Un fichier a été modifié, ajouté ou supprimé sur la carte pendant l'opération. | Ne pas formater. Vérifier qu'aucun autre logiciel n'accède à la carte, puis relancer. |
 | **ESPACE INSUFFISANT** sur une destination | La carte ne rentre pas sur ce disque. | Libérer de la place ou choisir un autre disque. Bandua refuse de démarrer tant que le problème n'est pas réglé. |
+| « Un rapport n'a pas pu être écrit » | Les fichiers sont copiés et vérifiés, mais il manque un rapport ou le MHL (disque plein, protégé ou déconnecté). | Ne pas formater. Libérer de la place ou rebrancher le disque, puis **Relancer cette carte**. |
+| « Un déchargement précédent semble avoir été interrompu » (log) | Un dossier contient des fichiers `.bandua-part` et aucun MHL, après une coupure de courant par exemple. Bandua n'y touche pas et recopie toute la carte dans un nouveau dossier. | Contrôler l'ancien dossier, puis le supprimer vous-même. |
 | « Lecture impossible » sur la source | La carte ou le lecteur ne répond pas. | Réinsérer la carte, changer de lecteur. |
 
-Le bouton **Relancer cette carte** reprend la même carte avec les mêmes réglages. Un nouveau dossier est créé (avec un suffixe `_2` si nécessaire), et les copies défectueuses restent identifiables par leur extension `.HASH_ERREUR`.
+Le bouton **Relancer cette carte** reprend la même carte avec les mêmes réglages. Si des fichiers avaient déjà été vérifiés, le même dossier est complété, sinon un nouveau dossier est créé. Les copies défectueuses restent identifiables par leur extension `.HASH_ERREUR`.
 
 ## 9. Bonnes pratiques de plateau
 

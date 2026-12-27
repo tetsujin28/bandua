@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">Bandua, manual de uso</h1>
-<p align="center"><b>Versión 0.4.0 (beta) · Windows y macOS</b></p>
+<p align="center"><b>Versión 0.4.1 (beta) · Windows y macOS</b></p>
 <p align="center">
   <a href="GUIDE.md">English</a> · <a href="GUIDE.fr.md">Français</a> · <b>Español</b>
 </p>
@@ -189,8 +189,9 @@ Haz clic en **Nuevo volcado**. Los destinos y los datos del proyecto (proyecto, 
 
 Si vuelves a lanzar una tarjeta que Bandua ya ha volcado, por ejemplo tras una cancelación o para añadir un disco más, no la copia de nuevo en otra carpeta: **completa la carpeta de origen**.
 
-- En cada destino, Bandua encuentra la carpeta con fecha de esta tarjeta gracias a su MHL (mismos archivos, mismos tamaños, mismas fechas).
-- Solo se copian y verifican los archivos que faltan. Los que ya están no se copian ni se releen: para controlarlos, usa **Reverificar un MHL** (sección 7). En la lista de clips aparecen como *ya copiado*.
+- En cada destino, Bandua encuentra la carpeta con fecha de esta tarjeta gracias a su MHL (mismos archivos, mismos tamaños, mismas fechas). Todos los archivos citados por el MHL deben estar en la tarjeta: un simple archivo común a dos tarjetas, una LUT por ejemplo, no basta para confundirlas. Ante la menor duda, la tarjeta va a una carpeta nueva.
+- Los archivos que ya están se **releen primero desde el disco** y se comparan con su MHL. En la lista de clips aparecen como *ya copiado, releído*. Una copia dañada se aparta (`.HASH_ERREUR`) y se copia de nuevo desde la tarjeta. El log, el PDF y la ventana final lo señalan: comprueba entonces el disco, su cable y su caja.
+- Después solo se copian y verifican los archivos que faltan.
 - Un disco que aún no tiene la tarjeta la recibe entera, en una carpeta con el mismo nombre que la original.
 - El MHL, el informe PDF y el JSON se reescriben para cubrir toda la tarjeta. El log conserva el historial: el log anterior se guarda a continuación del nuevo.
 
@@ -278,9 +279,11 @@ Haz clic en **Cancelar** y luego en **Confirmar la cancelación** antes de tres 
 | Clip en **ERROR**, archivo `.HASH_ERREUR` en el destino | La copia no coincide con el origen, o las dos lecturas de la tarjeta difieren. | Leer el log. Probar con otro lector u otro cable, y luego **Reintentar esta tarjeta**. |
 | «La tarjeta cambió durante el volcado» | Se modificó, añadió o borró un archivo de la tarjeta durante la operación. | No formatear. Comprobar que ningún otro programa accede a la tarjeta, y volver a lanzarla. |
 | **ESPACIO INSUFICIENTE** en un destino | La tarjeta no cabe en ese disco. | Liberar espacio o elegir otro disco. Bandua no arranca hasta que se resuelva. |
+| «Un informe no se pudo escribir» | Los archivos están copiados y verificados, pero falta un informe o el MHL (disco lleno, protegido o desconectado). | No formatear. Liberar espacio o reconectar el disco, y luego **Reintentar esta tarjeta**. |
+| «Un volcado anterior parece haberse interrumpido» (log) | Una carpeta contiene archivos `.bandua-part` y ningún MHL, por ejemplo tras un corte de corriente. Bandua no la toca y copia toda la tarjeta en una carpeta nueva. | Comprobar la carpeta antigua y borrarla tú mismo. |
 | «Lectura imposible» en el origen | La tarjeta o el lector no responden. | Volver a insertar la tarjeta, cambiar de lector. |
 
-El botón **Reintentar esta tarjeta** vuelve a lanzar la misma tarjeta con los mismos ajustes. Se crea una carpeta nueva (con el sufijo `_2` si hace falta), y las copias defectuosas siguen siendo fáciles de identificar por su extensión `.HASH_ERREUR`.
+El botón **Reintentar esta tarjeta** vuelve a lanzar la misma tarjeta con los mismos ajustes. Si ya se habían verificado archivos, se completa la misma carpeta; si no, se crea una carpeta nueva. Las copias defectuosas siguen siendo fáciles de identificar por su extensión `.HASH_ERREUR`.
 
 ## 9. Buenas prácticas en rodaje
 

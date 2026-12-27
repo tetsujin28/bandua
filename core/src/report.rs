@@ -7,39 +7,63 @@ use crate::{hb, ReverifyReport, Summary, APP_AUTHOR, APP_NAME, APP_VERSION};
 use chrono::{DateTime, Local, TimeZone};
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-pub fn write_all(s: &Summary, dir: &Path, mtimes: &[Option<filetime::FileTime>]) -> Result<Vec<PathBuf>, String> {
+/// Écrit un rapport d'un bloc : fichier temporaire synchronisé, puis renommage.
+/// Une coupure ou un disque plein ne détruit donc jamais le rapport précédent.
+fn write_atomic(p: &Path, data: &[u8]) -> std::io::Result<()> {
+    let mut tmp = p.as_os_str().to_owned();
+    tmp.push(".bandua-tmp");
+    let tmp = PathBuf::from(tmp);
+    let r = fs::File::create(&tmp).and_then(|mut f| {
+        f.write_all(data)?;
+        f.sync_all()
+    });
+    let r = r.and_then(|()| fs::rename(&tmp, p));
+    if r.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    r
+}
+
+/// Écrit les quatre rapports, le MHL en premier. L'échec de l'un n'empêche pas les
+/// autres. Renvoie les fichiers écrits et les erreurs.
+/// `kept` : hash des copies d'origine toujours bonnes sur ce disque (complément).
+pub fn write_all(
+    s: &Summary,
+    dir: &Path,
+    mtimes: &[Option<filetime::FileTime>],
+    kept: &[Option<String>],
+    rels: &[(String, u64)],
+) -> (Vec<PathBuf>, Vec<String>) {
     // les rapports portent le nom de leur dossier (celui d'origine en cas de complément)
     let base = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| s.folder_name.clone());
     let base = &base;
-    let mut out = vec![];
-    let w = |name: String, data: Vec<u8>, out: &mut Vec<PathBuf>| -> Result<(), String> {
+    let (mut out, mut errs) = (vec![], vec![]);
+    let mut w = |name: String, data: Vec<u8>| {
         let p = dir.join(name);
-        fs::write(&p, data).map_err(|e| format!("{} : {e}", p.display()))?;
-        out.push(p);
-        Ok(())
+        match write_atomic(&p, &data) {
+            Ok(()) => out.push(p),
+            Err(e) => errs.push(format!("{} : {e}", p.display())),
+        }
     };
     let pdf_suffix = match s.job.lang.as_str() {
         "en" => "report",
         "es" => "informe",
         _ => "rapport",
     };
-    w(format!("{base}_{pdf_suffix}.pdf"), pdf_report(s), &mut out)?;
+    w(format!("{base}.mhl"), mhl(s, mtimes, kept, rels).into_bytes());
     // Le log garde son historique : le précédent est conservé sous le nouveau
     let mut log = log_text(s);
     if let Ok(prev) = fs::read_to_string(dir.join(format!("{base}_log.txt"))) {
         let _ = writeln!(log, "\n{}\n{}\n{}", "=".repeat(72), tr(&s.job.lang, "prev_log"), "=".repeat(72));
         log.push_str(&prev);
     }
-    w(format!("{base}_log.txt"), log.into_bytes(), &mut out)?;
-    w(format!("{base}.mhl"), mhl(s, mtimes).into_bytes(), &mut out)?;
-    w(
-        format!("{base}.json"),
-        serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?,
-        &mut out,
-    )?;
-    Ok(out)
+    w(format!("{base}_log.txt"), log.into_bytes());
+    w(format!("{base}_{pdf_suffix}.pdf"), pdf_report(s));
+    w(format!("{base}.json"), serde_json::to_vec_pretty(s).unwrap_or_default());
+    (out, errs)
 }
 
 fn user_host() -> (String, String) {
@@ -72,10 +96,19 @@ fn checks_line(s: &Summary) -> String {
     .join(" · ")
 }
 
-/// « Dossier complété : 12 fichier(s) ajouté(s), 340 déjà présent(s) et non relu(s) »
+/// « Dossier complété : 12 fichier(s) ajouté(s), 340 déjà présent(s), relu(s) et intact(s) »
 fn completion_line(s: &Summary) -> String {
     let added = s.files.iter().filter(|f| f.ok && !f.skipped).count();
     fill(tr(&s.job.lang, "completion"), &[("c", added.to_string()), ("s", s.skipped.to_string())])
+}
+
+/// Bilan des copies trouvées abîmées, en une phrase
+fn damaged_line(s: &Summary) -> String {
+    fill(tr(&s.job.lang, "damaged_line"), &[("n", s.damaged.len().to_string())])
+}
+
+fn damaged_state(s: &Summary, c: &crate::DamagedCopy) -> &'static str {
+    tr(&s.job.lang, if c.repaired { "damaged_repaired" } else { "damaged_not_repaired" })
 }
 
 /// Une ligne par étape : « Copie de la carte : 6 min 10 s (410 MB/s) »
@@ -85,6 +118,7 @@ fn phase_lines(s: &Summary) -> Vec<String> {
         .iter()
         .map(|p| {
             let name = match p.step.as_str() {
+                "existing" => fill(tr(l, "step_existing"), &[("p", p.target.clone())]),
                 "copy" => tr(l, "step_copy").to_string(),
                 "sync" => tr(l, "step_sync").to_string(),
                 "reread" => tr(l, "step_reread").to_string(),
@@ -129,6 +163,12 @@ fn log_text(s: &Summary) -> String {
     row(&mut t, tr(l, "status"), status_word(s).into());
     if s.completing {
         row(&mut t, tr(l, "completion_short"), completion_line(s));
+    }
+    if !s.damaged.is_empty() {
+        row(&mut t, tr(l, "damaged_title"), damaged_line(s));
+        for c in &s.damaged {
+            let _ = writeln!(t, "{:<20}{} ({})", "", c.path, damaged_state(s, c));
+        }
     }
     row(&mut t, tr(l, "folder"), s.folder_name.clone());
     row(&mut t, tr(l, "project"), j.project.clone());
@@ -226,7 +266,9 @@ where
 }
 
 /// MHL 1.1 (format « hashlist » lu par Silverstack, ShotPut, Hedge, YoYotta, mhl-tool…).
-fn mhl(s: &Summary, mtimes: &[Option<filetime::FileTime>]) -> String {
+/// Contient les fichiers vérifiés, et les copies d'origine toujours bonnes sur ce
+/// disque (`kept`) même si ce passage a été annulé ou a échoué ailleurs.
+fn mhl(s: &Summary, mtimes: &[Option<filetime::FileTime>], kept: &[Option<String>], rels: &[(String, u64)]) -> String {
     let (user, host) = user_host();
     let tag = s.job.algo.mhl_tag();
     let mut x = String::new();
@@ -240,7 +282,9 @@ fn mhl(s: &Summary, mtimes: &[Option<filetime::FileTime>]) -> String {
     let _ = writeln!(x, "    <startdate>{}</startdate>", iso(&s.started));
     let _ = writeln!(x, "    <finishdate>{}</finishdate>", iso(&s.finished));
     let _ = writeln!(x, "  </creatorinfo>");
-    for (i, f) in s.files.iter().enumerate().filter(|(_, f)| f.ok) {
+    for (i, (rel, size)) in rels.iter().enumerate() {
+        let new = s.files.get(i).filter(|f| f.ok).map(|f| &f.source_hash);
+        let Some(hash) = new.or_else(|| kept.get(i).and_then(Option::as_ref)) else { continue };
         let mdate = mtimes
             .get(i)
             .copied()
@@ -249,10 +293,10 @@ fn mhl(s: &Summary, mtimes: &[Option<filetime::FileTime>]) -> String {
             .map(|d| iso(&d))
             .unwrap_or_default();
         let _ = writeln!(x, "  <hash>");
-        let _ = writeln!(x, "    <file>{}</file>", xml_escape(&f.rel));
-        let _ = writeln!(x, "    <size>{}</size>", f.size);
+        let _ = writeln!(x, "    <file>{}</file>", xml_escape(rel));
+        let _ = writeln!(x, "    <size>{size}</size>");
         let _ = writeln!(x, "    <lastmodificationdate>{mdate}</lastmodificationdate>");
-        let _ = writeln!(x, "    <{tag}>{}</{tag}>", f.source_hash);
+        let _ = writeln!(x, "    <{tag}>{hash}</{tag}>");
         let _ = writeln!(x, "    <hashdate>{}</hashdate>", iso(&s.finished));
         let _ = writeln!(x, "  </hash>");
     }
@@ -267,6 +311,7 @@ const MUTED: (f32, f32, f32) = (0.45, 0.47, 0.50);
 const RULE: (f32, f32, f32) = (0.86, 0.87, 0.88);
 const BAND: (f32, f32, f32) = (0.07, 0.075, 0.085);
 const ACCENT: (f32, f32, f32) = (0.91, 0.64, 0.24);
+const WARN: (f32, f32, f32) = (0.76, 0.42, 0.04); // orange lisible sur blanc
 const OK: (f32, f32, f32) = (0.13, 0.62, 0.40);
 const BAD: (f32, f32, f32) = (0.85, 0.24, 0.22);
 const WHITE: (f32, f32, f32) = (1.0, 1.0, 1.0);
@@ -342,6 +387,28 @@ fn pdf_report(s: &Summary) -> Vec<u8> {
         y += 15.0;
         p.text(m, y, 7.5, Font::Bold, MUTED, &up("completion_short"));
         p.text(m + 95.0, y, 8.5, Font::Regular, INK, &fit(&completion_line(s), 420.0, 8.5, Font::Regular));
+    }
+    if !s.damaged.is_empty() {
+        y += 15.0;
+        p.text(m, y, 7.5, Font::Bold, WARN, &up("damaged_title"));
+        for (i, line) in wrap(&damaged_line(s), 80).iter().enumerate() {
+            if i > 0 {
+                y += 11.0;
+            }
+            p.text(m + 95.0, y, 8.5, Font::Bold, WARN, line);
+        }
+        const MAX: usize = 5;
+        for c in s.damaged.iter().take(MAX) {
+            y += 11.0;
+            let name = c.rel.rsplit('/').next().unwrap_or(&c.rel);
+            let line = format!("{name}  ·  {}  ·  {}", c.dest, damaged_state(s, c));
+            p.text(m + 95.0, y, 8.5, Font::Regular, INK, &fit(&line, 420.0, 8.5, Font::Regular));
+        }
+        if s.damaged.len() > MAX {
+            y += 11.0;
+            let line = fill(tr(l, "msg_extra_more"), &[("n", (s.damaged.len() - MAX).to_string())]);
+            p.text(m + 95.0, y, 8.5, Font::Regular, INK, &line);
+        }
     }
     let steps = phase_lines(s);
     if !steps.is_empty() {

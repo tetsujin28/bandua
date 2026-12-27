@@ -101,7 +101,7 @@ pub struct FileResult {
     /// Les copies ont été relues sur le disque, sans passer par le cache du système
     pub uncached: bool,
     /// Déjà copié et vérifié lors d'un déchargement précédent, sur toutes les
-    /// destinations : pas recopié ni relu cette fois
+    /// destinations : relu sur le disque et conforme au MHL, donc pas recopié
     #[serde(default)]
     pub skipped: bool,
 }
@@ -156,12 +156,33 @@ pub struct Summary {
     /// Octets réellement copiés pendant ce déchargement
     #[serde(default)]
     pub copied_bytes: u64,
+    /// Rapports qui n'ont pas pu être écrits (un message par destination) :
+    /// sans MHL ni rapport à jour, le déchargement n'est pas un succès
+    #[serde(default)]
+    pub report_errors: Vec<String>,
+    /// Complément : copies déjà présentes trouvées abîmées. Même recopiées et
+    /// vérifiées, elles sont signalées : le disque est peut-être en cause.
+    #[serde(default)]
+    pub damaged: Vec<DamagedCopy>,
+}
+
+/// Copie qui ne correspondait plus à son MHL quand le dossier a été complété.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DamagedCopy {
+    /// Destination concernée, telle que choisie par l'utilisateur
+    pub dest: String,
+    pub rel: String,
+    /// Chemin complet de la copie
+    pub path: String,
+    /// Recopiée depuis la carte et vérifiée
+    pub repaired: bool,
 }
 
 /// Une étape du déchargement et sa durée, pour comprendre ce qui ralentit.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhaseTime {
-    /// copy, sync, verify (relecture d'une destination) ou reread (seconde lecture de la carte)
+    /// existing (relecture des copies déjà présentes), copy, sync, verify (relecture
+    /// d'une destination) ou reread (seconde lecture de la carte)
     pub step: String,
     /// Destination(s) relue(s), vide pour les autres étapes
     pub target: String,
@@ -173,16 +194,28 @@ pub struct PhaseTime {
 impl Summary {
     pub fn success(&self) -> bool {
         !self.cancelled
+            && self.total_files > 0
             && self.files_failed == 0
             && self.files_ok == self.total_files
             && self.source_changes.is_empty()
+            && self.report_errors.is_empty()
     }
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
-    Started { total_files: usize, total_bytes: u64, work_bytes: u64, folder_name: String },
+    /// Complément d'un dossier : relecture des copies déjà présentes, avant `Started`
+    Checking {
+        total_files: usize,
+        total_bytes: u64,
+        /// Dossier d'origine, celui qui sera complété
+        folder_name: String,
+    },
+    Started { total_files: usize, total_bytes: u64, work_bytes: u64, folder_name: String,
+        /// Reprise : fichiers déjà bons partout, qui ne seront pas recopiés
+        already: usize,
+    },
     File { index: usize, rel: String, size: u64 },
     /// `copied` : octets lus sur la carte et confiés aux destinations ;
     /// `verified` : octets relus (destinations et seconde lecture de la carte)
@@ -235,6 +268,8 @@ pub enum Phase {
     Verify,
     /// Seconde lecture de la carte
     Source,
+    /// Relecture des copies déjà présentes, avant de compléter un dossier
+    Existing,
 }
 
 /// Fichiers système à ne jamais copier.
@@ -357,15 +392,24 @@ struct Prior {
     name: String,
     /// Fichiers de la carte cités par le MHL de ce dossier
     matches: usize,
-    /// Fichiers déjà copiés et vérifiés, présents avec la bonne taille : chemin -> hash
+    /// Fichiers déjà copiés, présents avec la bonne taille : chemin -> hash du MHL.
+    /// La taille ne prouve rien : ils sont relus avant d'être tenus pour bons.
     have: std::collections::HashMap<String, String>,
 }
 
 /// Cherche, parmi les dossiers datés d'une destination, celui où cette carte a
-/// déjà été déchargée : son MHL cite des fichiers de la carte avec le même
-/// chemin, la même taille et la même date, sans aucune contradiction, et avec
-/// le même algorithme. S'il y en a plusieurs, le plus complet, puis le plus récent.
-fn find_prior(dest: &Path, files: &[FileEntry], algo: Algo) -> Option<Prior> {
+/// déjà été déchargée. Un petit fichier commun à deux cartes (LUT, réglages…) ne
+/// suffit pas à les confondre :
+/// - TOUS les fichiers cités par le MHL sont sur la carte, avec le même chemin, la
+///   même taille, la même date et le même algorithme. Le MHL réécrit ensuite ne
+///   peut donc perdre aucun hash ;
+/// - au moins un de ces fichiers appartient à un clip (si la carte a des clips).
+///
+/// Au moindre doute, la carte part dans un nouveau dossier.
+/// S'il y en a plusieurs, le plus complet, puis le plus récent.
+fn find_prior(dest: &Path, files: &[FileEntry], clips: &[Clip], algo: Algo) -> Option<Prior> {
+    let in_clip: std::collections::HashSet<&str> =
+        clips.iter().flat_map(|c| &c.files).map(|&i| files[i].rel.as_str()).collect();
     let by_rel: std::collections::HashMap<&str, &FileEntry> = files.iter().map(|f| (f.rel.as_str(), f)).collect();
     let mut best: Option<Prior> = None;
     for entry in fs::read_dir(dest).ok()?.flatten() {
@@ -378,9 +422,14 @@ fn find_prior(dest: &Path, files: &[FileEntry], algo: Algo) -> Option<Prior> {
         let Ok(entries) = parse_mhl(&txt) else { continue };
         let mut matches = 0;
         let mut conflict = false;
+        let mut clip_seen = in_clip.is_empty();
         let mut have = std::collections::HashMap::new();
         for e in &entries {
-            let Some(f) = by_rel.get(e.rel.as_str()) else { continue };
+            // un fichier du dossier n'est pas sur la carte : c'est une autre carte
+            let Some(f) = by_rel.get(e.rel.as_str()) else {
+                conflict = true;
+                break;
+            };
             let same_size = e.size.is_none_or(|s| s == f.size);
             let same_time = match (e.mtime, f.mtime) {
                 (Some(a), Some(b)) => (a - b.unix_seconds()).abs() <= 2,
@@ -392,12 +441,13 @@ fn find_prior(dest: &Path, files: &[FileEntry], algo: Algo) -> Option<Prior> {
                 break;
             }
             matches += 1;
+            clip_seen |= in_clip.contains(e.rel.as_str());
             let present = fs::metadata(dir.join(&e.rel)).map(|m| m.is_file() && m.len() == f.size).unwrap_or(false);
             if present {
                 have.insert(e.rel.clone(), e.hash.clone());
             }
         }
-        if conflict || matches == 0 {
+        if conflict || matches == 0 || !clip_seen {
             continue;
         }
         let better = match &best {
@@ -409,6 +459,36 @@ fn find_prior(dest: &Path, files: &[FileEntry], algo: Algo) -> Option<Prior> {
         }
     }
     best
+}
+
+/// Dossiers datés laissés par un déchargement de cette carte interrompu net
+/// (coupure de courant, plantage) : des `.bandua-part` et aucun MHL.
+/// Ils sont seulement signalés, jamais modifiés ni supprimés.
+fn find_interrupted(dest: &Path, files: &[FileEntry]) -> Vec<PathBuf> {
+    let dated = |n: &str| {
+        let b = n.as_bytes();
+        b.len() >= 15
+            && b[..15].iter().enumerate().all(|(i, c)| match i {
+                4 | 7 => *c == b'-',
+                10 => *c == b'_',
+                _ => c.is_ascii_digit(),
+            })
+    };
+    let Ok(rd) = fs::read_dir(dest) else { return vec![] };
+    let mut out: Vec<PathBuf> = rd
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let dir = e.path();
+            dated(&name)
+                && dir.is_dir()
+                && !dir.join(format!("{name}.mhl")).exists()
+                && files.iter().any(|f| part_path(&dir.join(&f.rel)).is_file())
+        })
+        .map(|e| e.path())
+        .collect();
+    out.sort();
+    out
 }
 
 fn sanitize(s: &str) -> String {
@@ -470,6 +550,10 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
     // Pas de mise en veille tant que le déchargement n'est pas terminé
     let _awake = awake::KeepAwake::new();
     let (files, info) = scan(&job.source)?;
+    // Une source vide n'est jamais un succès : mauvais dossier, ou carte illisible
+    if files.is_empty() {
+        return Err(fill(tr(lg, "err_empty"), &[("p", job.source.display().to_string())]));
+    }
 
     // Vérifications préalables
     for d in &job.destinations {
@@ -482,9 +566,52 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
     }
     // Carte déjà (en partie) déchargée ? On complète alors le dossier d'origine :
     // seuls les fichiers absents sont copiés, sur les seules destinations où ils manquent.
-    let priors: Vec<Option<Prior>> = job.destinations.iter().map(|d| find_prior(d, &files, job.algo)).collect();
+    let mut priors: Vec<Option<Prior>> =
+        job.destinations.iter().map(|d| find_prior(d, &files, &info.clips, job.algo)).collect();
     let completing = priors.iter().any(Option::is_some);
     let nd = job.destinations.len();
+    for p in job.destinations.iter().flat_map(|d| find_interrupted(d, &files)) {
+        emit(Event::Log { level: "warn".into(), message: fill(tr(lg, "msg_interrupted"), &[("p", p.display().to_string())]) });
+    }
+    // Nom du dossier : celui d'origine si la carte a déjà été déchargée (le plus
+    // complet), pour que la carte porte le même nom de dossier sur tous les disques
+    let fname = priors
+        .iter()
+        .flatten()
+        .max_by(|a, b| (a.matches, &a.name).cmp(&(b.matches, &b.name)))
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| folder_name(job, started));
+    // Les copies déjà présentes sont relues sur le disque et comparées à leur MHL :
+    // le vert ne s'affiche jamais pour un fichier qui n'a pas été relu.
+    let existing: Vec<Vec<(usize, PathBuf, String)>> = priors
+        .iter()
+        .map(|p| {
+            let Some(p) = p else { return vec![] };
+            files
+                .iter()
+                .enumerate()
+                .filter_map(|(i, f)| p.have.get(&f.rel).map(|h| (i, p.dir.join(&f.rel), h.clone())))
+                .collect()
+        })
+        .collect();
+    let check = pipeline::check_existing(job, &files, &existing, &fname, cancel, emit);
+    let stopped = check.cancelled;
+    let mut damaged: Vec<DamagedCopy> = vec![];
+    if !stopped {
+        for (k, i) in &check.bad {
+            // Copie abîmée : mise de côté, puis recopiée depuis la carte
+            let Some(p) = priors[*k].as_mut() else { continue };
+            let path = p.dir.join(&files[*i].rel);
+            let _ = fs::rename(&path, bad_path(&path));
+            damaged.push(DamagedCopy {
+                dest: job.destinations[*k].display().to_string(),
+                rel: files[*i].rel.clone(),
+                path: path.display().to_string(),
+                repaired: false,
+            });
+            p.have.remove(&files[*i].rel);
+        }
+    }
     // need[i][k] : le fichier i est à copier sur la destination k
     let need: Vec<Vec<bool>> = files
         .iter()
@@ -505,7 +632,7 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
     // Espace libre, disque par disque : deux destinations sur le même disque
     // demandent deux fois la place de ce qu'il reste à copier
     for (ds, need) in space_needs_each(&job.destinations, &each) {
-        if need == 0 {
+        if need == 0 || stopped {
             continue;
         }
         if let Some(free) = free_space(&ds[0]) {
@@ -516,14 +643,6 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         }
     }
 
-    // Nom du dossier : celui d'origine si la carte a déjà été déchargée (le plus
-    // complet), pour que la carte porte le même nom de dossier sur tous les disques
-    let fname = priors
-        .iter()
-        .flatten()
-        .max_by(|a, b| (a.matches, &a.name).cmp(&(b.matches, &b.name)))
-        .map(|p| p.name.clone())
-        .unwrap_or_else(|| folder_name(job, started));
     let dest_dirs: Vec<PathBuf> = job
         .destinations
         .iter()
@@ -533,7 +652,7 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
             None => unique_dir(d, &fname),
         })
         .collect();
-    for d in &dest_dirs {
+    for d in dest_dirs.iter().filter(|_| !stopped) {
         fs::create_dir_all(d)
             .map_err(|e| fill(tr(lg, "err_create"), &[("p", d.display().to_string()), ("e", e.to_string())]))?;
     }
@@ -547,16 +666,19 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         .iter()
         .map(|&i| files[i].size * (1 + need[i].iter().filter(|&&x| x).count() as u64 + job.source_reread as u64))
         .sum();
-    emit(Event::Started {
-        total_files: files.len(),
-        total_bytes: copy_bytes,
-        work_bytes: work,
-        folder_name: fname.clone(),
-    });
-    // Fichiers déjà copiés et vérifiés partout : ni recopiés ni relus
+    if !stopped {
+        emit(Event::Started {
+            total_files: files.len(),
+            total_bytes: copy_bytes,
+            work_bytes: work,
+            folder_name: fname.clone(),
+            already: need.iter().filter(|r| !r.iter().any(|&x| x)).count(),
+        });
+    }
+    // Fichiers déjà copiés partout, relus à l'instant : pas recopiés
     let prior_results: Vec<Option<FileResult>> = (0..files.len())
         .map(|i| {
-            if need[i].iter().any(|&x| x) {
+            if stopped || need[i].iter().any(|&x| x) {
                 return None;
             }
             let hash = known[i].iter().flatten().next().cloned().unwrap_or_default();
@@ -567,13 +689,13 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
                 dests: known[i].iter().map(|h| DestCheck { hash: h.clone().unwrap_or_default(), ok: true }).collect(),
                 ok: true,
                 error: None,
-                uncached: true,
+                uncached: check.uncached,
                 skipped: true,
             })
         })
         .collect();
     let skipped = prior_results.iter().flatten().count();
-    if completing {
+    if completing && !stopped {
         for (k, p) in priors.iter().enumerate() {
             let msg = match p {
                 Some(p) => fill(
@@ -604,8 +726,15 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         ),
     });
 
-    let (results, cancelled, phases) =
-        pipeline::offload_files(job, lg, &files, &dest_dirs, &need, &known, prior_results, copy_bytes, work, cancel, emit);
+    let (results, cancelled, mut phases) = if stopped {
+        (vec![], true, vec![])
+    } else {
+        pipeline::offload_files(job, lg, &files, &dest_dirs, &need, &known, prior_results, copy_bytes, work, cancel, emit)
+    };
+    phases.splice(0..0, check.phases);
+    for c in &mut damaged {
+        c.repaired = results.iter().any(|r| r.ok && r.rel == c.rel);
+    }
 
     // La carte a-t-elle changé pendant le déchargement ?
     let source_changes = if cancelled { vec![] } else { source_changes(lg, &job.source, &files, &results) };
@@ -652,7 +781,9 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         files_ok,
         files_failed: results.len() - files_ok,
         cancelled,
-        avg_mb_s: copy_bytes as f64 / 1_000_000.0 / secs,
+        // Débit sur tout ce qui a été traité : dans un complément, les copies déjà
+        // présentes ont été relues, elles comptent autant que les fichiers recopiés
+        avg_mb_s: if cancelled { copy_bytes } else { info.total_bytes } as f64 / 1_000_000.0 / secs,
         brand: info.brand_label.clone(),
         clips,
         uncached: results.iter().any(|r| r.ok) && results.iter().filter(|r| r.ok).all(|r| r.uncached),
@@ -664,6 +795,8 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
         completing,
         skipped,
         copied_bytes: copy_bytes,
+        report_errors: vec![],
+        damaged,
     };
     summary.ok = summary.success();
     if summary.files_ok > 0 && !summary.uncached {
@@ -671,15 +804,22 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
     }
 
     let mtimes: Vec<Option<filetime::FileTime>> = files.iter().map(|f| f.mtime).collect();
-    for d in &dest_dirs {
-        match report::write_all(&summary, d, &mtimes) {
-            Ok(mut paths) => summary.reports.append(&mut paths),
-            Err(e) => emit(Event::Log {
-                level: "error".into(),
-                message: fill(tr(lg, "err_report"), &[("p", d.display().to_string()), ("e", e)]),
-            }),
+    let rels: Vec<(String, u64)> = files.iter().map(|f| (f.rel.clone(), f.size)).collect();
+    // Annulé pendant la relecture des copies existantes : rien n'a changé, les
+    // rapports d'origine restent tels quels
+    for (k, d) in dest_dirs.iter().enumerate().filter(|_| !stopped) {
+        // Hash à garder dans le MHL de ce disque : les copies d'origine relues à
+        // l'instant, même si la suite est annulée ou échoue sur un autre disque
+        let kept: Vec<Option<String>> = known.iter().map(|row| row[k].clone()).collect();
+        let (mut paths, errs) = report::write_all(&summary, d, &mtimes, &kept, &rels);
+        summary.reports.append(&mut paths);
+        for e in errs {
+            let m = fill(tr(lg, "err_report"), &[("p", d.display().to_string()), ("e", e)]);
+            emit(Event::Log { level: "error".into(), message: m.clone() });
+            summary.report_errors.push(m);
         }
     }
+    summary.ok = summary.success();
     emit(Event::Log {
         level: if summary.success() { "ok" } else { "error" }.into(),
         message: if summary.success() {
@@ -693,6 +833,8 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
             )
         } else if cancelled {
             tr(lg, "msg_cancelled").into()
+        } else if summary.files_failed == 0 && summary.source_changes.is_empty() {
+            tr(lg, "msg_reports_failed").into()
         } else if summary.files_failed == 0 {
             fill(tr(lg, "msg_src_changed"), &[("n", summary.source_changes.len().to_string())])
         } else {
@@ -706,6 +848,13 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
 fn part_path(final_path: &Path) -> PathBuf {
     let mut s = final_path.as_os_str().to_owned();
     s.push(".bandua-part");
+    PathBuf::from(s)
+}
+
+/// Nom donné à une copie douteuse, mise de côté : `<fichier>.HASH_ERREUR`
+fn bad_path(final_path: &Path) -> PathBuf {
+    let mut s = final_path.as_os_str().to_owned();
+    s.push(".HASH_ERREUR");
     PathBuf::from(s)
 }
 
@@ -862,7 +1011,7 @@ pub fn reverify(
             clips,
         },
     });
-    emit(Event::Started { total_files: entries.len(), total_bytes, work_bytes: total_bytes, folder_name: folder_name.clone() });
+    emit(Event::Started { total_files: entries.len(), total_bytes, work_bytes: total_bytes, folder_name: folder_name.clone(), already: 0 });
     emit(Event::Log {
         level: "info".into(),
         message: fill(
@@ -1471,8 +1620,11 @@ mod tests {
         .unwrap();
         assert!(s1.cancelled && s1.files_ok >= 1);
         let mut copied_again = vec![];
+        let mut resumed = 0;
         let s2 = run(&job(&src, d), &AtomicBool::new(false), &mut |e| {
-            if let Event::File { rel, .. } = e {
+            if let Event::Started { already, .. } = e {
+                resumed = already;
+            } else if let Event::File { rel, .. } = e {
                 copied_again.push(rel);
             }
         })
@@ -1480,7 +1632,8 @@ mod tests {
         assert!(s2.success(), "{:?}", s2.files.iter().find(|f| !f.ok));
         assert!(s2.completing);
         assert_eq!(s2.dest_dirs, s1.dest_dirs);
-        assert_eq!(s2.skipped, s1.files_ok);
+        assert_eq!((s2.skipped, resumed), (s1.files_ok, s1.files_ok));
+        assert!(s2.damaged.is_empty());
         assert_eq!(copied_again.len(), 80 - s1.files_ok);
         all_copied(&s2, &src);
         // le log garde l'historique
@@ -1509,7 +1662,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// Carte déjà entièrement copiée : rien n'est relu ni recopié
+    /// Carte déjà entièrement copiée : tout est relu, rien n'est recopié
     #[test]
     fn nothing_left_to_copy() {
         let root = tmp("nothing");
@@ -1525,6 +1678,8 @@ mod tests {
         .unwrap();
         assert!(s2.success() && s2.completing);
         assert_eq!((files, s2.skipped, s2.copied_bytes), (0, 3, 0));
+        // tout a été relu : le débit moyen n'est pas nul
+        assert!(s2.avg_mb_s > 0.0);
         assert_eq!(s2.dest_dirs, s1.dest_dirs);
         all_copied(&s2, &src);
         // la date de modification est bien relue dans le MHL
@@ -1547,6 +1702,206 @@ mod tests {
         assert_ne!(s2.dest_dirs[0], s1.dest_dirs[0]);
         // le premier dossier est intact
         assert_eq!(fs::read(s1.dest_dirs[0].join("A001_C001_1106AB.RDM/A001_C001_1106AB.RTN")).unwrap(), b"meta");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn mhl_of(dir: &Path) -> PathBuf {
+        dir.join(format!("{}.mhl", dir.file_name().unwrap().to_string_lossy()))
+    }
+
+    /// Carte avec un clip à son nom et une LUT commune à toutes les cartes
+    fn card_with_lut(root: &Path, name: &str) -> PathBuf {
+        let src = root.join(name);
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join(format!("{name}_C001.braw")), name.repeat(50_000)).unwrap();
+        let lut = src.join("LOOK.cube");
+        fs::write(&lut, b"LUT de la production").unwrap();
+        filetime::set_file_mtime(&lut, filetime::FileTime::from_unix_time(1_700_000_000, 0)).unwrap();
+        src
+    }
+
+    /// Un petit fichier commun ne suffit pas à confondre deux cartes : chacune
+    /// garde son dossier, et le MHL de la première garde ses hash
+    #[test]
+    fn shared_file_does_not_mix_cards() {
+        let root = tmp("shared");
+        let (a, b) = (card_with_lut(&root, "A001"), card_with_lut(&root, "A002"));
+        let d = dests(&root, 1);
+        let go = || AtomicBool::new(false);
+        let s1 = run(&job(&a, d.clone()), &go(), &mut |_| {}).unwrap();
+        let before = fs::read(mhl_of(&s1.dest_dirs[0])).unwrap();
+        let s2 = run(&job(&b, d.clone()), &go(), &mut |_| {}).unwrap();
+        assert!(s2.success() && !s2.completing && s2.skipped == 0);
+        assert_ne!(s1.dest_dirs, s2.dest_dirs);
+        assert_eq!(fs::read(mhl_of(&s1.dest_dirs[0])).unwrap(), before);
+        all_copied(&s1, &a);
+        all_copied(&s2, &b);
+        // la première carte retrouve bien son propre dossier
+        let s3 = run(&job(&a, d), &go(), &mut |_| {}).unwrap();
+        assert!(s3.completing && s3.dest_dirs == s1.dest_dirs);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Même si le MHL existant ne cite que le fichier commun (carte annulée très tôt)
+    #[test]
+    fn shared_file_alone_is_not_a_card() {
+        let root = tmp("sharedalone");
+        let (a, b) = (card_with_lut(&root, "A001"), card_with_lut(&root, "A002"));
+        fs::remove_file(a.join("A001_C001.braw")).unwrap();
+        let d = dests(&root, 1);
+        let s1 = run(&job(&a, d.clone()), &AtomicBool::new(false), &mut |_| {}).unwrap();
+        let s2 = run(&job(&b, d), &AtomicBool::new(false), &mut |_| {}).unwrap();
+        assert!(s2.success() && !s2.completing);
+        assert_ne!(s1.dest_dirs, s2.dest_dirs);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Une copie abîmée depuis (même taille, même date) n'est jamais annoncée
+    /// comme vérifiée : elle est détectée puis recopiée, sur le seul disque touché
+    #[test]
+    fn damaged_copy_is_found_and_copied_again() {
+        let root = tmp("damaged");
+        let src = card(&root);
+        let d = dests(&root, 2);
+        let s1 = run(&job(&src, d.clone()), &AtomicBool::new(false), &mut |_| {}).unwrap();
+        let clip = "A001_C001_1106AB.RDM/A001_C001_1106AB_001.R3D";
+        let bad = s1.dest_dirs[1].join(clip);
+        let mt = filetime::FileTime::from_last_modification_time(&fs::metadata(&bad).unwrap());
+        let mut data = fs::read(&bad).unwrap();
+        data[1_000_000] ^= 1;
+        fs::write(&bad, data).unwrap();
+        filetime::set_file_mtime(&bad, mt).unwrap();
+        let (mut copied, mut warned, mut checking, mut announced) = (vec![], false, false, 0);
+        let s2 = run(&job(&src, d), &AtomicBool::new(false), &mut |e| match e {
+            Event::Checking { total_files, folder_name, .. } => {
+                assert_eq!((total_files, &folder_name), (6, &s1.folder_name));
+                checking = true;
+            }
+            Event::File { rel, .. } => copied.push(rel),
+            // reprise annoncée d'abord, copie abîmée signalée avant la copie
+            Event::Log { level, message } if message.contains("abîmée") => {
+                assert!(level == "warn" && announced == 2 && copied.is_empty());
+                warned = true;
+            }
+            Event::Log { message, .. } => announced += message.contains("Reprise") as u32,
+            _ => {}
+        })
+        .unwrap();
+        assert!(s2.success() && checking && warned);
+        assert_eq!(copied, [clip]);
+        // l'incident reste écrit dans le log et le JSON, même réparé
+        assert_eq!(s2.damaged.len(), 1);
+        assert!(s2.damaged[0].repaired && s2.damaged[0].rel == clip);
+        for p in s2.reports.iter().filter(|p| p.to_string_lossy().ends_with("_log.txt")) {
+            let log = fs::read_to_string(p).unwrap();
+            assert!(log.contains(tr("fr", "damaged_title")) && log.contains(&s2.damaged[0].path), "{log}");
+        }
+        assert_eq!(s2.dest_dirs, s1.dest_dirs);
+        all_copied(&s2, &src);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Annulation pendant la relecture des copies existantes : le dossier et ses
+    /// rapports restent exactement comme ils étaient
+    #[test]
+    fn cancel_while_checking_changes_nothing() {
+        let root = tmp("cancelcheck");
+        let src = card(&root);
+        let d = dests(&root, 2);
+        let s1 = run(&job(&src, vec![d[0].clone()]), &AtomicBool::new(false), &mut |_| {}).unwrap();
+        let before = fs::read(mhl_of(&s1.dest_dirs[0])).unwrap();
+        let cancel = AtomicBool::new(false);
+        let s2 = run(&job(&src, d.clone()), &cancel, &mut |e| {
+            if let Event::Checking { .. } = e {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+        assert!(s2.cancelled && !s2.success() && s2.reports.is_empty());
+        assert_eq!(fs::read(mhl_of(&s1.dest_dirs[0])).unwrap(), before);
+        assert_eq!(fs::read_dir(&d[1]).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Annulation pendant l'ajout d'un second disque : le MHL du premier disque
+    /// garde tous ses hash
+    #[test]
+    fn cancelled_completion_keeps_the_hashes() {
+        let root = tmp("keephashes");
+        let src = frames(&root, 40);
+        let d = dests(&root, 2);
+        let s1 = run(&job(&src, vec![d[0].clone()]), &AtomicBool::new(false), &mut |_| {}).unwrap();
+        let cancel = AtomicBool::new(false);
+        let s2 = run(&job(&src, d), &cancel, &mut |e| {
+            if let Event::File { index: 3, .. } = e {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+        assert!(s2.cancelled);
+        let (n, errs) = verify_mhl(&mhl_of(&s1.dest_dirs[0]), &AtomicBool::new(false)).unwrap();
+        assert_eq!((n, errs.len()), (40, 0));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Un rapport impossible à écrire : ce n'est pas un succès, mais les autres
+    /// rapports, MHL compris, sont bien écrits
+    #[test]
+    fn unwritten_report_is_not_a_success() {
+        let root = tmp("noreport");
+        let src = card(&root);
+        let s = run(&job(&src, dests(&root, 1)), &AtomicBool::new(false), &mut |e| {
+            if let Event::Log { message, .. } = e {
+                // un dossier à la place du PDF : son écriture échouera
+                if message.contains("destination(s)") {
+                    let dir = fs::read_dir(root.join("dest0")).unwrap().next().unwrap().unwrap().path();
+                    let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+                    fs::create_dir_all(dir.join(format!("{name}_rapport.pdf"))).unwrap();
+                }
+            }
+        })
+        .unwrap();
+        assert_eq!((s.files_ok, s.files_failed, s.report_errors.len()), (3, 0, 1));
+        assert!(!s.ok && !s.success());
+        assert_eq!(s.reports.len(), 3);
+        all_copied(&s, &src);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Une source vide est une erreur, et ne crée aucun dossier
+    #[test]
+    fn empty_source_is_an_error() {
+        let root = tmp("empty");
+        let src = root.join("VIDE");
+        fs::create_dir_all(src.join("DCIM")).unwrap();
+        fs::write(src.join(".DS_Store"), b"x").unwrap();
+        let d = dests(&root, 1);
+        assert!(run(&job(&src, d.clone()), &AtomicBool::new(false), &mut |_| {}).is_err());
+        assert_eq!(fs::read_dir(&d[0]).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Restes d'une coupure brutale : signalés, jamais touchés
+    #[test]
+    fn interrupted_folder_is_reported() {
+        let root = tmp("interrupted");
+        let src = card(&root);
+        let d = dests(&root, 1);
+        let old = d[0].join("2026-01-02_0304_TEST");
+        let part = part_path(&old.join("notes.txt"));
+        fs::create_dir_all(&old).unwrap();
+        fs::write(&part, b"reste").unwrap();
+        let mut warned = 0;
+        let s = run(&job(&src, d), &AtomicBool::new(false), &mut |e| {
+            if let Event::Log { level, message } = e {
+                warned += (level == "warn" && message.contains("2026-01-02_0304_TEST")) as u32;
+            }
+        })
+        .unwrap();
+        assert!(s.success() && !s.completing);
+        assert_eq!(warned, 1);
+        assert_eq!(fs::read(&part).unwrap(), b"reste");
+        all_copied(&s, &src);
         let _ = fs::remove_dir_all(&root);
     }
 }

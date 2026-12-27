@@ -2,7 +2,7 @@
 // Fonctionne dans l'app Tauri (window.__TAURI__) ou en mode démo dans un navigateur.
 "use strict";
 
-let VERSION = "0.4.0"; // remplacé au démarrage par la version de l'application (tauri.conf.json)
+let VERSION = "0.4.1"; // remplacé au démarrage par la version de l'application (tauri.conf.json)
 const $ = (id) => document.getElementById(id);
 const store = {
   get(k, d) { try { const v = localStorage.getItem("bandua." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -454,20 +454,23 @@ function updateName() { if (!S.running && !S.summary) $("fname").textContent = f
 
 function lastOk() {
   const s = S.summary;
-  return !!s && !s.cancelled && s.files_failed === 0 && s.files_ok === s.total_files && !(s.source_changes?.length);
+  return !!s && !s.cancelled && s.files_failed === 0 && s.files_ok === s.total_files && s.total_files > 0
+    && !(s.source_changes?.length) && !(s.report_errors?.length);
 }
 
 function refresh() {
   const need = S.info?.total_bytes ?? 0;
   const lack = S.dests.some((d) => d.free != null && destNeed(d) > d.free);
-  const ready = S.info && S.dests.length && !lack;
+  const empty = S.info && !S.info.total_files;
+  const ready = S.info && !empty && S.dests.length && !lack;
   $("go").disabled = !S.running && !ready && !lastOk();
   if (!S.cancelArmed) $("go").textContent = S.running ? t("cancel") : S.summary ? t(lastOk() ? "new_offload" : "retry") : t("start");
   $("go").classList.toggle("stop", S.running);
-  if (S.running) $("footMsg").textContent = t(S.mode === "reverify" ? "f_reverifying" : "f_running");
+  if (S.running) $("footMsg").textContent = S.mode === "reverify" ? t("f_reverifying")
+    : S.checking ? t("f_checking", { n: S.existing }) : S.already ? t("f_resuming", { s: S.already, c: S.totalFiles - S.already }) : t("f_running");
   else if (S.rvReport) $("footMsg").textContent = rvMsg(S.rvReport);
   else if (!S.summary)
-    $("footMsg").textContent = !S.info ? t("f_pick_src") : !S.dests.length ? t("f_add_dest")
+    $("footMsg").textContent = !S.info ? t("f_pick_src") : empty ? t("f_empty") : !S.dests.length ? t("f_add_dest")
       : lack ? t("f_low") : t("f_ready", { size: fmtBytes(need), n: S.dests.length, algo: $("algo").selectedOptions[0].text.split(" ")[0] });
 }
 
@@ -551,7 +554,7 @@ async function start() {
   resetDashboard();
   $("log").innerHTML = "";
   S.reread = job.source_reread; S.nDest = job.destinations.length;
-  S.running = true; refresh(); setChip("run", "chip_copy");
+  S.running = true; S.checking = false; S.already = 0; refresh(); setChip("run", "chip_copy");
   try { await api.start(job); } catch (e) { S.running = false; refresh(); setChip("err", "chip_error"); log("fatal", String(e)); }
 }
 
@@ -569,7 +572,13 @@ function onEvent(e) {
       S.rvInfo = e.info; buildClipTable(false, e.info.clips);
       break;
     case "reverify_finished": finishReverify(e.report); break;
+    case "checking": // complément : les copies déjà présentes sont relues avant la copie
+      Object.assign(S, { checking: true, existing: e.total_files, t0: now(), samples: [] });
+      $("fname").textContent = e.folder_name; // le dossier d'origine, pas un nouveau
+      refresh();
+      break;
     case "started":
+      if (S.checking) { S.checking = false; $("barVerify").style.width = "0"; $("pVerify").textContent = "0 %"; ringLabel("ring_label"); }
       Object.assign(S, { work: e.work_bytes, totalBytes: e.total_bytes, totalFiles: e.total_files, n: e.work_bytes / e.total_bytes - 1 || 1,
         completedBytes: 0, filesDone: 0, t0: now(), samples: [] });
       S.fileSizes = [];
@@ -577,6 +586,9 @@ function onEvent(e) {
       Object.assign(S, { activeClip: null, lastCopied: 0, fileStartCopied: 0, clipCopy: (S.tableClips || []).map(() => 0), clipFiles: (S.tableClips || []).map(() => 0), clipSkip: (S.tableClips || []).map(() => 0) });
       if (S.mode === "reverify") S.n = 0; else $("fname").textContent = e.folder_name;
       $("filesDone").textContent = `0/${e.total_files}`;
+      // reprise : on dit clairement que seuls les fichiers manquants sont copiés
+      S.already = S.mode === "reverify" ? 0 : e.already || 0;
+      refresh();
       break;
     case "file": {
       // le fichier précédent est entièrement copié
@@ -591,7 +603,7 @@ function onEvent(e) {
       const k = S.fileToClip[e.index];
       if (S.activeClip != null && S.activeClip !== k) $("clip" + S.activeClip)?.classList.remove("active");
       S.activeClip = k;
-      if (k != null && S.clipState[k][0] === "wait") setClip(k, "run", 0);
+      if (k != null && S.clipState[k][0] === "wait") setClip(k, "run", S.mode === "reverify" ? 0 : Math.min(1, S.clipCopy[k] / S.tableClips[k].bytes));
       else if (k != null && S.clipState[k][0] === "run") $("clip" + k)?.classList.add("active");
       if (k != null) $("clip" + k)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       break;
@@ -604,7 +616,7 @@ function onEvent(e) {
       if (k != null && S.mode !== "reverify") {
         // les fichiers sont vérifiés en parallèle, pas forcément dans l'ordre
         S.clipFiles[k]++;
-        if (r.skipped) S.clipSkip[k]++;
+        if (r.skipped) { S.clipSkip[k]++; S.clipCopy[k] += r.size; } // déjà bon : compte dans le pourcentage du clip
         // clip entièrement copié lors d'un déchargement précédent : « déjà copié »
         if (!r.ok) setClip(k, "err", 0, "st_error");
         else if (S.clipState[k][0] !== "err" && S.clipFiles[k] >= S.tableClips[k].files.length)
@@ -627,6 +639,7 @@ function onEvent(e) {
 
 function progress(e) {
   if (S.mode === "reverify") return progressReverify(e);
+  if (e.phase === "existing") return progressExisting(e);
   const tt = now();
   S.samples.push([tt, e.done]);
   while (S.samples.length > 2 && tt - S.samples[0][0] > 3) S.samples.shift();
@@ -636,8 +649,9 @@ function progress(e) {
   // la barre orange suit la copie, la bleue la vérification.
   const copied = e.copied || 0, verified = e.verified || 0;
   S.lastCopied = copied;
-  const pc = S.totalBytes ? Math.min(1, copied / S.totalBytes) : 0;
-  const pv = S.totalBytes && S.n ? Math.min(1, verified / (S.totalBytes * S.n)) : 0;
+  // rien à copier (carte déjà complète partout) : tout est déjà fait
+  const pc = S.totalBytes ? Math.min(1, copied / S.totalBytes) : 1;
+  const pv = S.totalBytes ? (S.n ? Math.min(1, verified / (S.totalBytes * S.n)) : 0) : 1;
   const verifying = e.phase === "verify";
   $("barCopy").style.width = pc * 100 + "%"; $("pCopy").textContent = Math.floor(pc * 100) + " %";
   $("barVerify").style.width = pv * 100 + "%"; $("pVerify").textContent = Math.floor(pv * 100) + " %";
@@ -659,6 +673,22 @@ function progress(e) {
     const size = S.fileSizes[S.curIndex] || 0;
     setClip(k, "run", Math.min(1, (S.clipCopy[k] + Math.min(copied - S.fileStartCopied, size)) / S.tableClips[k].bytes));
   }
+}
+
+// Complément d'un dossier : relecture des copies déjà présentes, avant de copier le reste
+function progressExisting(e) {
+  const tt = now(), pv = e.total ? Math.min(1, e.done / e.total) : 0;
+  S.samples.push([tt, e.done]);
+  while (S.samples.length > 2 && tt - S.samples[0][0] > 3) S.samples.shift();
+  const [t1, d1] = S.samples[0], rate = tt > t1 ? (e.done - d1) / (tt - t1) : 0;
+  $("barVerify").style.width = pv * 100 + "%"; $("pVerify").textContent = Math.floor(pv * 100) + " %";
+  $("pct").textContent = Math.floor(pv * 100);
+  $("ringArc").style.strokeDashoffset = 414.69 * (1 - pv);
+  ringLabel("ring_label_rv"); $("phase").textContent = t("ph_source"); $("cur").textContent = t("cur_existing");
+  setChip("run", "chip_verify");
+  $("speed").innerHTML = rate ? `${Math.round(rate / 1e6)}<small style="font-size:11px;color:var(--muted)"> ${esc(t("mbs"))}</small>` : "-";
+  $("eta").textContent = rate ? fmtTime((e.total - e.done) / rate) : "-";
+  $("elapsed").textContent = fmtTime(tt - S.t0);
 }
 
 // Re-vérification : la copie est déjà faite (barre orange pleine), seule la vérification avance
@@ -690,7 +720,8 @@ function finishTexts(sum) {
   ringLabel(ok ? "ring_done" : "ring_label");
   $("cur").innerHTML = ok ? `<b>${esc(sum.folder_name)}</b>  ${esc(t("cur_done"))}` : "";
   $("footMsg").textContent = ok ? t("done_msg", { n: sum.files_ok, d: sum.dest_dirs.length, r: Math.round(sum.avg_mb_s) })
-    : sum.cancelled ? t("cancelled_msg") : sum.files_failed ? t("errors_msg", { n: sum.files_failed }) : t("src_changed_msg");
+    : sum.cancelled ? t("cancelled_msg") : sum.files_failed ? t("errors_msg", { n: sum.files_failed })
+    : sum.source_changes?.length ? t("src_changed_msg") : t("reports_failed_msg");
 }
 
 function finish(sum) {
@@ -718,6 +749,7 @@ function showDone() {
   $("modal").innerHTML = `<div class="modal"><div class="box done">
     <h2>${check}<div>${esc(t("pop_title"))}<div class="by">${esc(sum.folder_name || "")}</div></div></h2>
     <p style="margin-top:14px">${esc(t("pop_sub", { n: sum.files_ok, d: sum.dest_dirs.length, r: Math.round(sum.avg_mb_s), t: fmtTime(sum.duration_s) }) + (sum.skipped ? " " + t("pop_skipped", { s: sum.skipped }) : ""))}</p>
+    ${sum.damaged?.length ? `<div class="warn">${esc(t("pop_damaged", { n: sum.damaged.length }))}<br>${sum.damaged.slice(0, 3).map((c) => `<b>${esc(c.rel.split("/").pop())}</b> (${esc(c.dest)})`).join("<br>")}${sum.damaged.length > 3 ? "<br>…" : ""}</div>` : ""}
     <p class="ejmsg">${esc(ej ? t("pop_ejected") : "")}</p>
     <div class="acts">
       <button class="sec" id="mclose">${esc(t("close"))}</button>
