@@ -306,9 +306,6 @@ Yes. Every card is copied in full. Only the clip grouping in the report will be 
 **My editor uses Silverstack, ShotPut or Hedge. Can they read my MHL files?**
 Yes, MHL 1.1 with xxHash64 is the standard these tools read. They can also use the free Bandua MHL Companion.
 
-**Does Bandua run on Linux?**
-Not for now. The code stays compatible, but no Linux version is offered at the moment.
-
 **Does Bandua send data over the Internet?**
 No. Copying, verification and reports happen entirely on your computer. The only connection is the check for new versions at startup, a request to GitHub that sends nothing else; you can turn it off in the Settings.
 

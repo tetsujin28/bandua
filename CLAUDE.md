@@ -14,7 +14,7 @@ Windows et macOS (binaire universel). Linux retiré le 8 novembre 2026 faute de 
 - **Aucun tiret cadratin (caractère U+2014)** dans les textes écrits pour Dom : interface, rapports, README, notes de version, messages de commit. Utiliser virgules, points ou parenthèses.
 - Échanges avec Dom en français. Commentaires et messages de commit en français, comme le code existant.
 - Interface et rapports **toujours en trois langues** (français, anglais, espagnol) : toute nouvelle chaîne s'ajoute dans `core/src/i18n.rs` (moteur, rapports) ou `ui/i18n.js` (interface), dans les trois langues.
-- **Textes publics** (README, modes d'emploi, notes de version, site) : ne mentionner que les nouvelles fonctions, les corrections de bugs, les améliorations, ce qui est supprimé et, au besoin, les mises en garde par rapport aux versions précédentes. Jamais les méthodes de travail, les essais ni les tests (ni comment, ni avec quels fichiers, ni ce qui reste à tester).
+- **Textes publics** (README, modes d'emploi, notes de version, site) : ne mentionner que les nouvelles fonctions, les corrections de bugs, les améliorations, ce qui est supprimé et, au besoin, les mises en garde par rapport aux versions précédentes. Jamais les méthodes de travail, les essais ni les tests (ni comment, ni avec quels fichiers, ni ce qui reste à tester). Ne pas évoquer d'hypothétique version Linux.
 - README : `README.md` (anglais, langue principale), `README.fr.md`, `README.es.md`, à tenir synchronisés. Notes de version en anglais, avec FR et ES repliés.
 - Interface sombre. Le vert et le rouge sont réservés à « vérifié » et « erreur ».
 - Crédits « Bandua by Domingo Olmo Martin » partout (app, rapports, MHL, installeur), avertissement de non-responsabilité conservé.

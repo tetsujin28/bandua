@@ -306,9 +306,6 @@ Oui. Toute carte est copiée intégralement. Seul le regroupement en clips du ra
 **Mon monteur utilise Silverstack, ShotPut ou Hedge. Peut-il lire mes MHL ?**
 Oui, le MHL 1.1 avec xxHash64 est le standard que ces logiciels lisent. Il peut aussi utiliser Bandua MHL Companion, gratuit.
 
-**Bandua fonctionne-t-il sous Linux ?**
-Pas pour l'instant. Le code reste compatible, mais aucune version Linux n'est proposée pour le moment.
-
 **Bandua envoie-t-il des données sur Internet ?**
 Non. La copie, la vérification et les rapports se font entièrement sur votre ordinateur. La seule connexion est la vérification des nouvelles versions au lancement, une requête à GitHub qui n'envoie rien d'autre ; vous pouvez la désactiver dans les Réglages.
 
