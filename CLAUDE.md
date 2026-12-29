@@ -2,7 +2,7 @@
 
 Application gratuite de déchargement de rushes de Domingo Olmo Martin (Dom), directeur de la photographie. Elle copie une carte caméra vers une ou plusieurs destinations en une seule lecture, vérifie chaque copie par hash en la relisant depuis le disque, et écrit dans chaque dossier daté un rapport PDF, un log, un MHL 1.1 et un JSON.
 
-Windows et macOS (binaire universel). Linux retiré le 8 novembre 2026 faute de pouvoir le tester, mais le code doit rester compatible Linux. Licence MIT. Version publiée : v0.4.0 (pré-version bêta).
+Windows et macOS (binaire universel). Linux retiré le 8 novembre 2026 faute de pouvoir le tester, mais le code doit rester compatible Linux. Licence MIT. Version publiée : v0.4.1 (pré-version bêta).
 
 **Lire `docs/ROADMAP.md`** avant tout travail de fond : état du projet, priorités, choix et pistes écartées.
 
@@ -14,6 +14,7 @@ Windows et macOS (binaire universel). Linux retiré le 8 novembre 2026 faute de 
 - **Aucun tiret cadratin (caractère U+2014)** dans les textes écrits pour Dom : interface, rapports, README, notes de version, messages de commit. Utiliser virgules, points ou parenthèses.
 - Échanges avec Dom en français. Commentaires et messages de commit en français, comme le code existant.
 - Interface et rapports **toujours en trois langues** (français, anglais, espagnol) : toute nouvelle chaîne s'ajoute dans `core/src/i18n.rs` (moteur, rapports) ou `ui/i18n.js` (interface), dans les trois langues.
+- **Textes publics** (README, modes d'emploi, notes de version, site) : ne mentionner que les nouvelles fonctions, les corrections de bugs, les améliorations, ce qui est supprimé et, au besoin, les mises en garde par rapport aux versions précédentes. Jamais les méthodes de travail, les essais ni les tests (ni comment, ni avec quels fichiers, ni ce qui reste à tester).
 - README : `README.md` (anglais, langue principale), `README.fr.md`, `README.es.md`, à tenir synchronisés. Notes de version en anglais, avec FR et ES repliés.
 - Interface sombre. Le vert et le rouge sont réservés à « vérifié » et « erreur ».
 - Crédits « Bandua by Domingo Olmo Martin » partout (app, rapports, MHL, installeur), avertissement de non-responsabilité conservé.
